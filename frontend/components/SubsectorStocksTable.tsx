@@ -34,7 +34,7 @@ const DEFAULT_CHART_CONFIG = {
   showCmf: true,
 };
 
-// Konfigurasi ringkas & kemas khas untuk paparan Grid (elak garisan berserabut)
+// Konfigurasi ringkas & kemas khas untuk paparan Grid / Combine
 const GRID_CHART_CONFIG = {
   emaPeriods: [5, 10, 20, 50, 100, 200],
   showVolume: true,
@@ -130,7 +130,7 @@ function SingleStockGridCard({
     setError(null);
 
     api
-      .getChartData(formattedTicker, "1y", "1d", GRID_CHART_CONFIG.emaPeriods)
+      .getChartData(formattedTicker, "2y", "1d", GRID_CHART_CONFIG.emaPeriods)
       .then((res) => {
         if (isMounted) setChartData(res);
       })
@@ -217,7 +217,7 @@ function SingleStockGridCard({
         </div>
       </div>
 
-      {/* 2. Badan Carta: Memenuhi baki ruang kad dengan selamat tanpa overflow */}
+      {/* 2. Badan Carta */}
       <div className="flex-1 min-h-0 w-full p-1 relative overflow-hidden">
         {loading ? (
           <div className="h-full flex items-center justify-center text-xs text-gray-400">
@@ -271,6 +271,11 @@ export function SubsectorStocksTable({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [minPrice, setMinPrice] = useState<string>(market === "US" ? "1.0" : "0.3");
   const [isEmaBullish, setIsEmaBullish] = useState<boolean>(false);
+  
+  // Timeframe & Combine State (Default: 2y & 1d)
+  const [interval, setInterval] = useState<"1d" | "1wk" | "1mo">("1d");
+  const [isCombineTf, setIsCombineTf] = useState<boolean>(false);
+
   const [stocks, setStocks] = useState<SubsectorStockItem[]>([]);
   const [selectedStock, setSelectedStock] = useState<SubsectorStockItem | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
@@ -345,10 +350,22 @@ export function SubsectorStocksTable({
       : `${selectedStock.Code}.KL`
     : null;
 
+  // Kira Tempoh Bersesuaian Berdasarkan Interval
+  const chartPeriod = interval === "1mo" ? "5y" : "2y";
+
+  // Carta Utama (Default 2y, mengikut timeframe aktif)
   const chart = useChartData(
     activeTicker,
-    "1y",
-    "1d",
+    isCombineTf ? "2y" : chartPeriod,
+    isCombineTf ? "1d" : interval,
+    DEFAULT_CHART_CONFIG.emaPeriods
+  );
+
+  // Carta Mingguan (Khas untuk Paparan Combine 1D + 1W)
+  const weeklyChart = useChartData(
+    isCombineTf ? activeTicker : null,
+    "2y",
+    "1wk",
     DEFAULT_CHART_CONFIG.emaPeriods
   );
 
@@ -372,7 +389,6 @@ export function SubsectorStocksTable({
       let aVal = a[sortField];
       let bVal = b[sortField];
 
-      // Format & bersihkan nilai nombor
       if (typeof aVal === "string") {
         const cleanA = aVal.replace(/[%,+$,RM]/g, "").trim();
         const cleanB = String(bVal || "").replace(/[%,+$,RM]/g, "").trim();
@@ -396,7 +412,7 @@ export function SubsectorStocksTable({
   const startIndex = (currentPage - 1) * pageSize;
   const paginatedStocks = sortedStocks.slice(startIndex, startIndex + pageSize);
 
-  // 4. Pagination Grid Carta (Kini diselaraskan dengan sortedStocks)
+  // 4. Pagination Grid Carta
   const totalGridPages = Math.ceil(sortedStocks.length / gridPageSize) || 1;
   const paginatedGridStocks = useMemo(() => {
     const start = (gridPage - 1) * gridPageSize;
@@ -441,13 +457,6 @@ export function SubsectorStocksTable({
 
   const currencySymbol = market === "US" ? "$" : "RM";
 
-  // function SortIcon({ field, currentField, direction }: { field: string; currentField: string; direction: "asc" | "desc" }) {
-  //   if (field !== currentField) {
-  //     return <span className="text-gray-400/40 ml-1">↕</span>;
-  //   }
-  //   return <span className="text-amber-500 ml-1">{direction === "asc" ? "▲" : "▼"}</span>;
-  // }
-
   return (
     <div className="space-y-4">
       {/* ─────────────────────────────────────────────────────────────
@@ -457,7 +466,7 @@ export function SubsectorStocksTable({
         onSubmit={handleFilterSubmit}
         className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-gray-100/60 dark:bg-gray-800/40 p-3 rounded-xl border border-gray-200 dark:border-gray-800"
       >
-        <div className="flex flex-wrap items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Dropdown Subsektor / Industri */}
           <div className="flex items-center gap-1.5 w-full sm:w-auto">
             <label className="text-xs font-semibold text-gray-700 dark:text-gray-300 shrink-0">
@@ -501,7 +510,7 @@ export function SubsectorStocksTable({
               placeholder={market === "US" ? "Find Symbol / Company Name..." : "Cari Kod / Nama..."}
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="text-xs py-1.5 px-2.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#26A69A] w-36 sm:w-48"
+              className="text-xs py-1.5 px-2.5 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-1 focus:ring-[#26A69A] w-36 sm:w-44"
             />
           </div>
 
@@ -524,6 +533,49 @@ export function SubsectorStocksTable({
                 : "Tapis & Cari"}
             </span>
           </button>
+
+          {/* ⭐ Timeframe & Combine Controls */}
+          <div className="inline-flex items-center rounded-lg bg-white dark:bg-gray-900 p-0.5 border border-gray-300 dark:border-gray-700 shadow-sm">
+            {(
+              [
+                { label: "1D", val: "1d" },
+                { label: "1W", val: "1wk" },
+                { label: "1M", val: "1mo" },
+              ] as const
+            ).map((tf) => (
+              <button
+                key={tf.val}
+                type="button"
+                onClick={() => {
+                  setIsCombineTf(false);
+                  setInterval(tf.val);
+                }}
+                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
+                  !isCombineTf && interval === tf.val
+                    ? "bg-[#26A69A] text-white shadow-sm"
+                    : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+                }`}
+              >
+                {tf.label}
+              </button>
+            ))}
+
+            <div className="w-[1px] h-3.5 bg-gray-300 dark:bg-gray-700 mx-1" />
+
+            <button
+              type="button"
+              onClick={() => setIsCombineTf((prev) => !prev)}
+              className={`px-2 py-1 text-xs font-bold rounded-md transition-all flex items-center gap-1 ${
+                isCombineTf
+                  ? "bg-amber-500 text-gray-950 shadow-sm"
+                  : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
+              }`}
+              title="Paparan berganding Carta Harian (1D) dan Mingguan (1W)"
+            >
+              <span>1D | 1W</span>
+              {isCombineTf && <span className="w-1.5 h-1.5 rounded-full bg-gray-950 animate-pulse" />}
+            </button>
+          </div>
 
           {/* ⭐ Butang Toggle EMA Screener */}
           <button
@@ -602,6 +654,7 @@ export function SubsectorStocksTable({
           </svg>
         </button>
       </form>
+
       {/* ─────────────────────────────────────────────────────────────
           2. Kandungan Utama (Mod Grid vs Mod Split)
       ───────────────────────────────────────────────────────────── */}
@@ -684,12 +737,12 @@ export function SubsectorStocksTable({
           <div className="xl:col-span-6 flex flex-col space-y-2">
             {loading ? (
               <div className="py-24 text-center text-xs text-gray-400 border border-gray-200 dark:border-gray-800 rounded-xl bg-white dark:bg-gray-900/30">
-              <div className="relative flex items-center justify-center w-6 h-6">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#26A69A] opacity-20" />
-                <span className="w-5 h-5 border-2 border-transparent border-t-[#26A69A] border-r-[#26A69A] rounded-full animate-spin" />
+                <div className="relative flex items-center justify-center w-6 h-6">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#26A69A] opacity-20" />
+                  <span className="w-5 h-5 border-2 border-transparent border-t-[#26A69A] border-r-[#26A69A] rounded-full animate-spin" />
+                </div>
+                <span className="font-mono text-[11px]">{market === "US" ? "Loading US stock ..." : "Memuatkan senarai saham..."}</span>
               </div>
-              <span className="font-mono text-[11px]">{market === "US" ? "Loading US stock ..." : "Memuatkan senarai saham..."}</span>
-            </div>
             ) : error ? (
               <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs rounded-xl text-center">
                 {error} -{" "}
@@ -706,94 +759,94 @@ export function SubsectorStocksTable({
               </div>
             ) : (
               <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/40 shadow-sm">
-  <div className="overflow-x-auto [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700 [&::-webkit-scrollbar-thumb]:rounded-full">
-    <table className="w-full text-left text-xs whitespace-nowrap border-collapse">
-      <thead className="bg-gray-100 dark:bg-gray-800/80 text-gray-600 dark:text-gray-400 uppercase tracking-wider font-semibold border-b border-gray-200 dark:border-gray-800 select-none">
-        <tr>
-          {/* Nama */}
-          <th 
-            onClick={() => handleSort("Name")}
-            className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500 sticky left-0 z-20 bg-gray-100 dark:bg-gray-800 min-w-[130px] max-w-[130px] border-r border-gray-200 dark:border-gray-800 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]"
-          >
-            <div className="flex items-center justify-between">
-              <span>Nama</span>
-              <SortIcon field="Name" currentField={sortField} direction={sortDirection} />
-            </div>
-          </th>
+                <div className="overflow-x-auto [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700 [&::-webkit-scrollbar-thumb]:rounded-full">
+                  <table className="w-full text-left text-xs whitespace-nowrap border-collapse">
+                    <thead className="bg-gray-100 dark:bg-gray-800/80 text-gray-600 dark:text-gray-400 uppercase tracking-wider font-semibold border-b border-gray-200 dark:border-gray-800 select-none">
+                      <tr>
+                        {/* Nama */}
+                        <th 
+                          onClick={() => handleSort("Name")}
+                          className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500 sticky left-0 z-20 bg-gray-100 dark:bg-gray-800 min-w-[130px] max-w-[130px] border-r border-gray-200 dark:border-gray-800 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)]"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span>Nama</span>
+                            <SortIcon field="Name" currentField={sortField} direction={sortDirection} />
+                          </div>
+                        </th>
 
-          {/* Kod / Symbol */}
-          <th 
-            onClick={() => handleSort("Code")}
-            className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500 bg-gray-100 dark:bg-gray-800 min-w-[75px] max-w-[75px]"
-          >
-            <div className="flex items-center justify-between">
-              <span>{market === "US" ? "Symbol" : "Kod"}</span>
-              <SortIcon field="Code" currentField={sortField} direction={sortDirection} />
-            </div>
-          </th>
+                        {/* Kod / Symbol */}
+                        <th 
+                          onClick={() => handleSort("Code")}
+                          className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500 bg-gray-100 dark:bg-gray-800 min-w-[75px] max-w-[75px]"
+                        >
+                          <div className="flex items-center justify-between">
+                            <span>{market === "US" ? "Symbol" : "Kod"}</span>
+                            <SortIcon field="Code" currentField={sortField} direction={sortDirection} />
+                          </div>
+                        </th>
 
-          {/* Syariah */}
-          <th 
-            onClick={() => handleSort("Shariah")}
-            className="py-2.5 px-2 text-center cursor-pointer hover:text-amber-500"
-          >
-            Syariah <SortIcon field="Shariah" currentField={sortField} direction={sortDirection} />
-          </th>
+                        {/* Syariah */}
+                        <th 
+                          onClick={() => handleSort("Shariah")}
+                          className="py-2.5 px-2 text-center cursor-pointer hover:text-amber-500"
+                        >
+                          Syariah <SortIcon field="Shariah" currentField={sortField} direction={sortDirection} />
+                        </th>
 
-          {/* Harga */}
-          <th 
-            onClick={() => handleSort("Price")}
-            className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500"
-          >
-            Harga <SortIcon field="Price" currentField={sortField} direction={sortDirection} />
-          </th>
+                        {/* Harga */}
+                        <th 
+                          onClick={() => handleSort("Price")}
+                          className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500"
+                        >
+                          Harga <SortIcon field="Price" currentField={sortField} direction={sortDirection} />
+                        </th>
 
-          {market === "US" ? (
-            <>
-              <th onClick={() => handleSort("recommendation")} className="py-2.5 px-3 text-center cursor-pointer hover:text-amber-500">
-                Rec. <SortIcon field="recommendation" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("marketCapClassification")} className="py-2.5 px-3 text-center cursor-pointer hover:text-amber-500">
-                Cap Class <SortIcon field="marketCapClassification" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("MCap_M")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
-                MCap (M) <SortIcon field="MCap_M" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("Scraped_Sector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
-                Sector <SortIcon field="Scraped_Sector" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("Scraped_Subsector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
-                Industry <SortIcon field="Scraped_Subsector" currentField={sortField} direction={sortDirection} />
-              </th>
-            </>
-          ) : (
-            <>
-              <th onClick={() => handleSort("Change")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
-                Perubahan <SortIcon field="Change" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("Change_Percent")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
-                Change % <SortIcon field="Change_Percent" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("Volume")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
-                Volume <SortIcon field="Volume" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("MCap_M")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
-                MCap (M) <SortIcon field="MCap_M" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("Scraped_Sector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
-                Sector <SortIcon field="Scraped_Sector" currentField={sortField} direction={sortDirection} />
-              </th>
-              <th onClick={() => handleSort("Scraped_Subsector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
-                Subsector <SortIcon field="Scraped_Subsector" currentField={sortField} direction={sortDirection} />
-              </th>
-            </>
-          )}
+                        {market === "US" ? (
+                          <>
+                            <th onClick={() => handleSort("recommendation")} className="py-2.5 px-3 text-center cursor-pointer hover:text-amber-500">
+                              Rec. <SortIcon field="recommendation" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("marketCapClassification")} className="py-2.5 px-3 text-center cursor-pointer hover:text-amber-500">
+                              Cap Class <SortIcon field="marketCapClassification" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("MCap_M")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
+                              MCap (M) <SortIcon field="MCap_M" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("Scraped_Sector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
+                              Sector <SortIcon field="Scraped_Sector" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("Scraped_Subsector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
+                              Industry <SortIcon field="Scraped_Subsector" currentField={sortField} direction={sortDirection} />
+                            </th>
+                          </>
+                        ) : (
+                          <>
+                            <th onClick={() => handleSort("Change")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
+                              Perubahan <SortIcon field="Change" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("Change_Percent")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
+                              Change % <SortIcon field="Change_Percent" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("Volume")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
+                              Volume <SortIcon field="Volume" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("MCap_M")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
+                              MCap (M) <SortIcon field="MCap_M" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("Scraped_Sector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
+                              Sector <SortIcon field="Scraped_Sector" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("Scraped_Subsector")} className="py-2.5 px-3 text-left cursor-pointer hover:text-amber-500">
+                              Subsector <SortIcon field="Scraped_Subsector" currentField={sortField} direction={sortDirection} />
+                            </th>
+                          </>
+                        )}
 
-          <th className="py-2.5 px-2 text-center sticky right-0 z-20 bg-gray-100 dark:bg-gray-800 w-12 min-w-[48px] border-l border-gray-200 dark:border-gray-800">
-            Action
-          </th>
-        </tr>
-      </thead>
+                        <th className="py-2.5 px-2 text-center sticky right-0 z-20 bg-gray-100 dark:bg-gray-800 w-12 min-w-[48px] border-l border-gray-200 dark:border-gray-800">
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
                     <tbody className="divide-y divide-gray-200 dark:divide-gray-800/60">
                       {paginatedStocks.map((item: any, idx: number) => {
                         const changeVal = parseFloat(
@@ -930,7 +983,7 @@ export function SubsectorStocksTable({
                 {stocks.length > pageSize && (
                   <div className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-900/90 border-t border-gray-200 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400">
                     <div>
-                      {market === "US" ? "" : ""} {startIndex + 1}–{Math.min(startIndex + pageSize, stocks.length)} {market === "US" ? "of" : "dari"} {stocks.length} {market === "US" ? "stocks" : "saham"}
+                      {startIndex + 1}–{Math.min(startIndex + pageSize, stocks.length)} {market === "US" ? "of" : "dari"} {stocks.length} {market === "US" ? "stocks" : "saham"}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -960,7 +1013,7 @@ export function SubsectorStocksTable({
           </div>
 
           {/* Bahagian Kanan: Carta Saham Pilihan (Split View) */}
-          <div className="xl:col-span-6 flex flex-col bg-white dark:bg-[#121722] border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm h-[560px] xl:h-[620px]">
+          <div className="xl:col-span-6 flex flex-col bg-white dark:bg-[#121722] border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm min-h-[560px] xl:min-h-[620px]">
             {selectedStock ? (
               <>
                 <div className="p-3 bg-gray-50 dark:bg-slate-900/70 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between shrink-0">
@@ -1012,33 +1065,77 @@ export function SubsectorStocksTable({
                   </div>
                 </div>
 
-                <div className="flex-1 min-h-0 w-full p-2 relative overflow-hidden">
-                  {chart.loading ? (
-                    <div className="h-full flex items-center justify-center text-xs text-gray-400">
-                      <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan carta...
+                <div className="flex-1 min-h-0 w-full p-2 relative overflow-hidden flex flex-col justify-center">
+                  {isCombineTf ? (
+                    /* ─── Paparan Berkembar (1D + 1W) ─── */
+                    <div className="flex flex-col gap-2 h-full">
+                      {/* Carta Daily (1D) */}
+                      <div className="h-[280px] rounded-lg overflow-hidden border border-gray-200 dark:border-gray-800 bg-[#121722] flex flex-col">
+                        <div className="px-2.5 py-1 bg-gray-100 dark:bg-[#18202f] border-b border-gray-200 dark:border-gray-800 text-[11px] font-bold text-teal-600 dark:text-teal-400 shrink-0">
+                          {activeTicker} — Daily (1D)
+                        </div>
+                        <div className="flex-1 min-h-0">
+                          {chart.loading ? (
+                            <div className="h-full flex items-center justify-center text-xs text-gray-400">
+                              <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan Daily (1D)...
+                            </div>
+                          ) : chart.data ? (
+                            <StockChart data={chart.data} ticker={activeTicker || ""} config={GRID_CHART_CONFIG} theme={theme} />
+                          ) : (
+                            <div className="h-full flex items-center justify-center text-xs text-gray-400">Tiada data carta</div>
+                          )}
+                        </div>
+                      </div>
+
+                      {/* Carta Weekly (1W) */}
+                      <div className="h-[280px] rounded-lg overflow-hidden border border-gray-200 dark:border-gray-800 bg-[#121722] flex flex-col">
+                        <div className="px-2.5 py-1 bg-gray-100 dark:bg-[#18202f] border-b border-gray-200 dark:border-gray-800 text-[11px] font-bold text-amber-500 shrink-0">
+                          {activeTicker} — Weekly (1W)
+                        </div>
+                        <div className="flex-1 min-h-0">
+                          {weeklyChart.loading ? (
+                            <div className="h-full flex items-center justify-center text-xs text-gray-400">
+                              <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan Weekly (1W)...
+                            </div>
+                          ) : weeklyChart.data ? (
+                            <StockChart data={weeklyChart.data} ticker={activeTicker || ""} config={GRID_CHART_CONFIG} theme={theme} />
+                          ) : (
+                            <div className="h-full flex items-center justify-center text-xs text-gray-400">Tiada data carta</div>
+                          )}
+                        </div>
+                      </div>
                     </div>
-                  ) : chart.error ? (
-                    <div className="h-full flex flex-col items-center justify-center p-6 text-center space-y-2">
-                      <p className="text-xs text-rose-500">{chart.error}</p>
-                      <button
-                        type="button"
-                        onClick={chart.refetch}
-                        className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-xs"
-                      >
-                        🔄 Cuba Semula
-                      </button>
-                    </div>
-                  ) : chart.data ? (
-                    <StockChart
-                      data={chart.data}
-                      ticker={activeTicker || ""}
-                      config={DEFAULT_CHART_CONFIG}
-                      theme={theme}
-                    />
                   ) : (
-                    <div className="h-full flex items-center justify-center text-xs text-gray-400">
-                      Tiada data carta didapati.
-                    </div>
+                    /* ─── Paparan Carta Tunggal ─── */
+                    <>
+                      {chart.loading ? (
+                        <div className="h-full flex items-center justify-center text-xs text-gray-400">
+                          <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan carta...
+                        </div>
+                      ) : chart.error ? (
+                        <div className="h-full flex flex-col items-center justify-center p-6 text-center space-y-2">
+                          <p className="text-xs text-rose-500">{chart.error}</p>
+                          <button
+                            type="button"
+                            onClick={chart.refetch}
+                            className="px-3 py-1.5 bg-rose-600 hover:bg-rose-700 text-white rounded text-xs"
+                          >
+                            🔄 Cuba Semula
+                          </button>
+                        </div>
+                      ) : chart.data ? (
+                        <StockChart
+                          data={chart.data}
+                          ticker={activeTicker || ""}
+                          config={DEFAULT_CHART_CONFIG}
+                          theme={theme}
+                        />
+                      ) : (
+                        <div className="h-full flex items-center justify-center text-xs text-gray-400">
+                          Tiada data carta didapati.
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </>
