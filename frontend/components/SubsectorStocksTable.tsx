@@ -184,14 +184,12 @@ function SingleStockGridCard({
 
         <div className="flex items-center gap-2">
           <span
-            className={`font-mono font-bold text-xs ${
-              isDark ? "text-gray-100" : "text-gray-900"
+            className={`text-xs font-medium truncate max-w-[120px] ${
+              isDark ? "text-gray-400" : "text-gray-600"
             }`}
+            title={item.Scraped_Subsector || "-"}
           >
-            {currencySymbol}
-            {item.Price !== null && item.Price !== undefined
-              ? Number(item.Price).toFixed(2)
-              : "-"}
+            {item.Scraped_Subsector || "-"}
           </span>
           <button
             type="button"
