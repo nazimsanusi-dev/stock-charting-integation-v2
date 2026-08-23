@@ -1,5 +1,6 @@
 "use client";
 
+import { useState, useRef, useEffect } from "react";
 import { StockChart } from "@/components/StockChart";
 import { useChartData } from "@/hooks/useChartData";
 import type { ChartConfig } from "@/lib/types";
@@ -23,19 +24,51 @@ function StockCard({
   config,
   theme = "dark",
 }: StockCardProps) {
+  const cardRef = useRef<HTMLDivElement>(null);
+  const [isVisible, setIsVisible] = useState<boolean>(false);
+
+  // 1. Intersection Observer untuk Lazy Loading
+  useEffect(() => {
+    const el = cardRef.current;
+    if (!el) return;
+
+    const observer = new IntersectionObserver(
+      ([entry]) => {
+        // Apabila kad memasuki viewport (dengan buffer 200px)
+        if (entry.isIntersecting) {
+          setIsVisible(true);
+          observer.disconnect(); // Lepas dah load sekali, kekalkan data
+        }
+      },
+      { rootMargin: "200px" } // Muat turun awal sebelum pengguna sampai
+    );
+
+    observer.observe(el);
+
+    return () => {
+      observer.disconnect();
+    };
+  }, []);
+
+  // 2. Hanya hantar ticker jika kad sudah nampak (isVisible = true)
+  const activeTicker = isVisible ? stock.ticker : null;
+
   // Fetch Primary Timeframe Data
-  const primaryData = useChartData(stock.ticker, period, timeframe, config.emaPeriods);
+  const primaryData = useChartData(activeTicker, period, timeframe, config.emaPeriods);
 
   // Fetch Secondary Timeframe Data if Combine Mode ON
   const secondaryData = useChartData(
-    isCombine ? stock.ticker : null,
+    isVisible && isCombine ? stock.ticker : null,
     period,
     secondaryTimeframe,
     config.emaPeriods
   );
 
   return (
-    <div className="flex flex-col border border-gray-200 dark:border-gray-800 rounded-xl p-2.5 bg-white dark:bg-[#121722] shadow-sm h-[580px] sm:h-[620px] w-full overflow-hidden">
+    <div
+      ref={cardRef}
+      className="flex flex-col border border-gray-200 dark:border-gray-800 rounded-xl p-2.5 bg-white dark:bg-[#121722] shadow-sm h-[580px] sm:h-[620px] w-full overflow-hidden"
+    >
       {/* Top Header Ringkas */}
       <div className="flex justify-between items-center px-2 py-1 mb-1 border-b border-gray-100 dark:border-gray-800/80">
         <div className="flex items-center gap-2 truncate">
@@ -52,7 +85,12 @@ function StockCard({
       </div>
 
       <div className="flex-1 min-h-0 flex flex-col w-full">
-        {isCombine ? (
+        {!isVisible ? (
+          // Placeholder sebelum kad diskrol masuk ke skrin
+          <div className="flex-1 flex flex-col items-center justify-center text-xs text-gray-400 dark:text-gray-600">
+            <span className="font-mono text-[11px]">Sedia untuk dimuatkan...</span>
+          </div>
+        ) : isCombine ? (
           /* Side-by-Side View for 2 Timeframes */
           <div className="grid grid-cols-1 md:grid-cols-2 gap-2 h-full w-full">
             {/* TF 1 */}
@@ -106,11 +144,11 @@ function StockCard({
             </div>
           </div>
         ) : (
-          /* Standard Single Chart View dengan Toolbar Lengkap */
+          /* Standard Single Chart View */
           <div className="flex flex-col h-full w-full">
             {primaryData.loading ? (
               <div className="flex-1 flex items-center justify-center text-xs text-gray-400 dark:text-gray-500">
-                <span className="animate-spin mr-1.5">⏳</span> { }Memuatkan data carta...
+                <span className="animate-spin mr-1.5">⏳</span> Memuatkan data carta...
               </div>
             ) : primaryData.data ? (
               <div className="flex-1 min-h-0 w-full">
