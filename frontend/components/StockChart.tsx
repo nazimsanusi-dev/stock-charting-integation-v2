@@ -403,12 +403,12 @@ export const StockChart = memo(function StockChart({
             fontSize: mini ? 9 : 10,
           },
           grid: {
-            vertLines: { color: C.grid },
-            horzLines: { color: C.grid },
+            vertLines: { visible: false },
+            horzLines: { visible: false },
           },
           crosshair: { mode: CrosshairMode.Normal },
           rightPriceScale: {
-            borderColor: C.grid,
+            borderColor: "transparent",
             autoScale: true,
             scaleMargins: {
               top: 0.08,
@@ -419,7 +419,7 @@ export const StockChart = memo(function StockChart({
             visible: true,
             timeVisible: true,
             secondsVisible: false,
-            borderColor: C.grid,
+            borderColor: "transparent",
             fixLeftEdge: false,   // ✅ Bebas tarik ke kiri
             fixRightEdge: false,  // ✅ Bebas tarik ke kanan
             rightOffset: 12,      // ✅ Ruang kosong 12 bar di sebelah kanan harga terkini

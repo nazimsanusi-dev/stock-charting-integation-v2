@@ -90,6 +90,25 @@ function renderCapClassBadge(capClass: string | null | undefined) {
   );
 }
 
+function SortIcon({
+  field,
+  currentField,
+  direction,
+}: {
+  field: string;
+  currentField: string;
+  direction: "asc" | "desc";
+}) {
+  if (field !== currentField) {
+    return <span className="text-gray-400/40 ml-1">↕</span>;
+  }
+  return (
+    <span className="text-amber-500 ml-1 font-bold">
+      {direction === "asc" ? "▲" : "▼"}
+    </span>
+  );
+}
+
 // ─────────────────────────────────────────────────────────────
 // Sub-Komponen Kad Carta Individu (Grid View)
 // ─────────────────────────────────────────────────────────────
@@ -100,6 +119,8 @@ function SingleStockGridCard({
   currencySymbol,
   onAddToMonitoring,
   monitorStatus,
+  interval,
+  isCombineTf,
 }: {
   item: SubsectorStockItem;
   market: MarketType;
@@ -107,8 +128,11 @@ function SingleStockGridCard({
   currencySymbol: string;
   onAddToMonitoring: (item: any) => void;
   monitorStatus: string;
+  interval: "1d" | "1wk" | "1mo";
+  isCombineTf: boolean;
 }) {
   const [chartData, setChartData] = useState<ChartData | null>(null);
+  const [weeklyChartData, setWeeklyChartData] = useState<ChartData | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -129,29 +153,60 @@ function SingleStockGridCard({
     setLoading(true);
     setError(null);
 
-    api
-      .getChartData(formattedTicker, "2y", "1d", GRID_CHART_CONFIG.emaPeriods)
-      .then((res) => {
-        if (isMounted) setChartData(res);
-      })
-      .catch((err) => {
-        if (isMounted) {
-          console.error(`Gagal memuatkan carta ${formattedTicker}:`, err);
-          setError("Data tidak tersedia");
-        }
-      })
-      .finally(() => {
-        if (isMounted) setLoading(false);
-      });
+    const chartPeriod = interval === "1mo" ? "5y" : "2y";
+
+    if (isCombineTf) {
+      // Ambil kedua-dua data Daily dan Weekly serentak
+      Promise.all([
+        api.getChartData(formattedTicker, "2y", "1d", GRID_CHART_CONFIG.emaPeriods),
+        api.getChartData(formattedTicker, "2y", "1wk", GRID_CHART_CONFIG.emaPeriods),
+      ])
+        .then(([dailyRes, weeklyRes]) => {
+          if (isMounted) {
+            setChartData(dailyRes);
+            setWeeklyChartData(weeklyRes);
+          }
+        })
+        .catch((err) => {
+          if (isMounted) {
+            console.error(`Gagal memuatkan carta combine ${formattedTicker}:`, err);
+            setError("Data tidak tersedia");
+          }
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
+    } else {
+      // Ambil satu timeframe mengikut interval aktif
+      api
+        .getChartData(formattedTicker, chartPeriod, interval, GRID_CHART_CONFIG.emaPeriods)
+        .then((res) => {
+          if (isMounted) {
+            setChartData(res);
+            setWeeklyChartData(null);
+          }
+        })
+        .catch((err) => {
+          if (isMounted) {
+            console.error(`Gagal memuatkan carta ${formattedTicker}:`, err);
+            setError("Data tidak tersedia");
+          }
+        })
+        .finally(() => {
+          if (isMounted) setLoading(false);
+        });
+    }
 
     return () => {
       isMounted = false;
     };
-  }, [formattedTicker, market]);
+  }, [formattedTicker, market, interval, isCombineTf]);
 
   return (
     <div
-      className={`flex flex-col h-[480px] sm:h-[520px] rounded-xl overflow-hidden shadow-sm border transition-all ${
+      className={`flex flex-col ${
+        isCombineTf ? "h-[620px]" : "h-[480px] sm:h-[520px]"
+      } rounded-xl overflow-hidden shadow-sm border transition-all ${
         isDark ? "bg-[#121722] border-gray-800" : "bg-white border-gray-200"
       }`}
     >
@@ -184,12 +239,14 @@ function SingleStockGridCard({
 
         <div className="flex items-center gap-2">
           <span
-            className={`text-xs font-medium truncate max-w-[120px] ${
-              isDark ? "text-gray-400" : "text-gray-600"
+            className={`font-mono font-bold text-xs ${
+              isDark ? "text-gray-100" : "text-gray-900"
             }`}
-            title={item.Scraped_Subsector || "-"}
           >
-            {item.Scraped_Subsector || "-"}
+            {currencySymbol}
+            {item.Price !== null && item.Price !== undefined && !isNaN(Number(item.Price))
+              ? Number(item.Price).toFixed(2)
+              : "-"}
           </span>
           <button
             type="button"
@@ -221,39 +278,53 @@ function SingleStockGridCard({
           <div className="h-full flex items-center justify-center text-xs text-gray-400">
             <span className="animate-spin mr-1.5">⏳</span> Memuatkan {item.Code}...
           </div>
-        ) : error || !chartData ? (
+        ) : error ? (
           <div className="h-full flex items-center justify-center text-xs text-rose-500">
-            {error || "Tiada data carta"}
+            {error}
           </div>
-        ) : (
+        ) : isCombineTf ? (
+          /* Paparan Berkembar (1D + 1W) di dalam Grid Card */
+          <div className="flex flex-col gap-1.5 h-full">
+            <div className="flex-1 min-h-0 flex flex-col rounded-lg border border-gray-200 dark:border-gray-800 bg-[#121722] overflow-hidden">
+              <div className="px-2 py-0.5 bg-gray-100 dark:bg-[#18202f] border-b border-gray-200 dark:border-gray-800 text-[10px] font-bold text-teal-600 dark:text-teal-400">
+                Daily (1D)
+              </div>
+              <div className="flex-1 min-h-0">
+                {chartData ? (
+                  <StockChart data={chartData} ticker={formattedTicker} config={GRID_CHART_CONFIG} theme={theme} />
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-gray-400">Tiada data carta</div>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 min-h-0 flex flex-col rounded-lg border border-gray-200 dark:border-gray-800 bg-[#121722] overflow-hidden">
+              <div className="px-2 py-0.5 bg-gray-100 dark:bg-[#18202f] border-b border-gray-200 dark:border-gray-800 text-[10px] font-bold text-amber-500">
+                Weekly (1W)
+              </div>
+              <div className="flex-1 min-h-0">
+                {weeklyChartData ? (
+                  <StockChart data={weeklyChartData} ticker={formattedTicker} config={GRID_CHART_CONFIG} theme={theme} />
+                ) : (
+                  <div className="h-full flex items-center justify-center text-xs text-gray-400">Tiada data carta</div>
+                )}
+              </div>
+            </div>
+          </div>
+        ) : chartData ? (
           <StockChart
             data={chartData}
             ticker={formattedTicker}
             config={GRID_CHART_CONFIG}
             theme={theme}
           />
+        ) : (
+          <div className="h-full flex items-center justify-center text-xs text-gray-400">
+            Tiada data carta
+          </div>
         )}
       </div>
     </div>
-  );
-}
-
-function SortIcon({
-  field,
-  currentField,
-  direction,
-}: {
-  field: string;
-  currentField: string;
-  direction: "asc" | "desc";
-}) {
-  if (field !== currentField) {
-    return <span className="text-gray-400/40 ml-1">↕</span>;
-  }
-  return (
-    <span className="text-amber-500 ml-1 font-bold">
-      {direction === "asc" ? "▲" : "▼"}
-    </span>
   );
 }
 
@@ -689,6 +760,8 @@ export function SubsectorStocksTable({
                     currencySymbol={currencySymbol}
                     onAddToMonitoring={handleAddToMonitoring}
                     monitorStatus={monitorStatus[item.Code] || "idle"}
+                    interval={interval}
+                    isCombineTf={isCombineTf}
                   />
                 ))}
               </div>
@@ -890,7 +963,9 @@ export function SubsectorStocksTable({
                             </td>
 
                             <td className="py-2 px-3 text-right font-mono font-semibold text-gray-900 dark:text-gray-100">
-                              {item.Price !== null && item.Price !== undefined ? Number(item.Price).toFixed(2) : "-"}
+                              {item.Price !== null && item.Price !== undefined && !isNaN(Number(item.Price))
+                                ? Number(item.Price).toFixed(2)
+                                : "-"}
                             </td>
 
                             {market === "US" ? (
