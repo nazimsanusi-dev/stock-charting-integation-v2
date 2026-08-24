@@ -658,19 +658,28 @@ export const StockChart = memo(function StockChart({
         redrawCanvasRef.current();
 
         const resizeObserver = new ResizeObserver((entries) => {
-          if (!entries || entries.length === 0 || !chartRef.current) return;
-          const { width, height } = entries[0].contentRect;
-          if (width > 0 && height > 0) {
-            chartRef.current.applyOptions({ width, height });
-            redrawCanvasRef.current();
-          }
-        });
+        if (!entries || entries.length === 0 || !chartRef.current) return;
+        const { width, height } = entries[0].contentRect;
 
-        resizeObserver.observe(container);
+        // Tetapkan ketinggian minimum yang selamat mengikut mod
+        const minSafeHeight = mini ? 180 : 380;
+        const targetHeight = Math.max(height, minSafeHeight);
+        const targetWidth = Math.max(width, 150);
 
-        return () => {
-          resizeObserver.disconnect();
-        };
+        if (width > 0) {
+          chartRef.current.applyOptions({
+            width: targetWidth,
+            height: targetHeight,
+          });
+          redrawCanvasRef.current();
+        }
+      });
+
+      resizeObserver.observe(container);
+
+      return () => {
+        resizeObserver.disconnect();
+      };
       }
     );
 
