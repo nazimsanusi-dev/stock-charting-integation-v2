@@ -545,6 +545,13 @@ export default function Home() {
                     </div>
                   )}
                 </section>
+
+                {/* 5. Carta Indeks Bursa / US (Collapsible - Default: Tutup) */}
+                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-sm w-full">
+                  <div
+                    onClick={() => (!)}
+                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"></div>
+                </section>
               </>
             )}
           </div>
