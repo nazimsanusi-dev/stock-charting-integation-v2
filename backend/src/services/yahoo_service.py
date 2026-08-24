@@ -17,11 +17,20 @@ async def fetch_ohlcv(ticker: str, period: str = "1y", interval: str = "1d") -> 
 
     range_p = PERIOD_MAP.get(period, "1y")
     interval_p = INTERVAL_MAP.get(interval, "1d")
+    
+    # Gunakan query2 untuk kestabilan rate limit yang lebih baik
     url = (
-        f"https://query1.finance.yahoo.com/v8/finance/chart/{ticker}"
+        f"https://query2.finance.yahoo.com/v8/finance/chart/{ticker}"
         f"?range={range_p}&interval={interval_p}&includePrePost=false"
     )
-    headers = Headers.new({"User-Agent": "Mozilla/5.0 (compatible; StockMonitor/1.0)"}.items())
+    
+    # Gunakan Header Browser Asli (Chrome)
+    headers = Headers.new({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "application/json,text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+        "Accept-Language": "en-US,en;q=0.9",
+    }.items())
+
     resp = await fetch(url, method="GET", headers=headers)
     if not resp.ok:
         raise Exception(f"Yahoo Finance HTTP {resp.status}")
@@ -33,6 +42,9 @@ async def fetch_ohlcv(ticker: str, period: str = "1y", interval: str = "1d") -> 
 
     r = result[0]
     timestamps = r.get("timestamp", [])
+    if not timestamps or "indicators" not in r or not r["indicators"].get("quote"):
+        return []
+
     quote = r["indicators"]["quote"][0]
     opens = quote.get("open", [])
     highs = quote.get("high", [])
@@ -43,7 +55,7 @@ async def fetch_ohlcv(ticker: str, period: str = "1y", interval: str = "1d") -> 
     bars: list[dict] = []
     for i, ts in enumerate(timestamps):
         o, h, l, c = opens[i], highs[i], lows[i], closes[i]
-        v = volumes[i]
+        v = volumes[i] if volumes else 0
         if any(x is None for x in [o, h, l, c]):
             continue
         bars.append({
@@ -55,10 +67,10 @@ async def fetch_ohlcv(ticker: str, period: str = "1y", interval: str = "1d") -> 
             "volume": float(v or 0),
         })
 
-    # Buang candle terakhir jika open/low bernilai 0 untuk 1wk / 1mo
+    # Buang candle terakhir jika nilai rosak/0
     if interval_p in ["1wk", "1mo"] and bars:
         last_bar = bars[-1]
         if last_bar["open"] == 0 or last_bar["high"] == 0 or last_bar["low"] == 0:
-            bars.pop()  # Buang bar terakhir dari list
+            bars.pop()
 
     return bars
