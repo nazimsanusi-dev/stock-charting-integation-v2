@@ -557,13 +557,39 @@ export default function Home() {
                     <div className="flex items-center gap-2.5">
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
                       <span className="font-bold text-sm text-gray-900 dark:text-gray-100">
-                        {currentMarket === "US" ? "Carta Indeks Utama US (NASDAQ, DOW, S&P 500)" : "Carta Indeks Utama Pasaran (FBMKLCI)"}
+                        {currentMarket === "US"
+                          ? "Carta Indeks Utama US (NASDAQ, DOW, S&P 500)"
+                          : "Carta Indeks Utama Pasaran (FBMKLCI)"}
                       </span>
                     </div>
 
-                    <span className="text-xs px-3 py-1 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium">
-                      {openIndexChart ? "Tutup ▲" : "Buka ▼"}
-                    </span>
+                    <div className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-700 shadow-sm">
+                      <span>
+                        {currentMarket === "US"
+                          ? openIndexChart
+                            ? "Close"
+                            : "Open"
+                          : openIndexChart
+                          ? "Tutup"
+                          : "Buka"}
+                      </span>
+                      <svg
+                        xmlns="http://www.w3.org/2000/svg"
+                        className={`h-4 w-4 transition-transform duration-200 ${
+                          openIndexChart ? "rotate-180" : ""
+                        }`}
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          strokeWidth={2}
+                          d="M19 9l-7 7-7-7"
+                        />
+                      </svg>
+                    </div>
                   </div>
 
                   {openIndexChart && (

@@ -160,8 +160,8 @@ export const api = {
     interval: string = "1d",
     emaPeriods: number[] = [5, 10, 20, 50, 100, 200]
   ): Promise<ChartData> {
-    // Tapis input ticker (huruf, nombor, titik, sengkang sahaja)
-    const cleanTicker = sanitizeInput(ticker).replace(/[^A-Za-z0-9._-]/g, "");
+    // Benarkan huruf, nombor, titik, sengkang dan simbol '^' untuk indeks
+    const cleanTicker = sanitizeInput(ticker).replace(/[^A-Za-z0-9._\-^]/g, "");
     const cleanPeriod = sanitizeInput(period) || "1y";
     const cleanInterval = sanitizeInput(interval) || "1d";
     const cleanEmas = emaPeriods
