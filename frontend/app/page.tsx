@@ -5,6 +5,7 @@ import { Sidebar } from "@/components/Sidebar";
 import { StockChart } from "@/components/StockChart";
 import { GridView } from "@/components/GridView";
 import { TableView } from "@/components/TableView";
+import { IndexChart } from "@/components/IndexChart";
 import { OHLCSummary } from "@/components/OHLCSummary";
 import { RankingTable } from "@/components/RankingTable";
 import { SubsectorHeatmap } from "@/components/SubsectorHeatmap";
@@ -161,6 +162,7 @@ export default function Home() {
   const [ohlcBulkData, setOhlcBulkData] = useState<SubsectorBulkOHLC>({});
   const [loadingSubsector, setLoadingSubsector] = useState<boolean>(true);
   const [subsectorError, setSubsectorError] = useState<string | null>(null);
+  const [openIndexChart, setOpenIndexChart] = useState<boolean>(false);
 
   // States untuk Hide/Unhide Section (Default: Tutup / False)
   const [showHeatmap, setShowHeatmap] = useState<boolean>(false);
@@ -547,10 +549,28 @@ export default function Home() {
                 </section>
 
                 {/* 5. Carta Indeks Bursa / US (Collapsible - Default: Tutup) */}
-                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-sm w-full">
+                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-xs w-full">
                   <div
-                    onClick={() => (!)}
-                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"></div>
+                    onClick={() => setOpenIndexChart((prev) => !prev)}
+                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
+                      <span className="font-bold text-sm text-gray-900 dark:text-gray-100">
+                        {currentMarket === "US" ? "Carta Indeks Utama US (NASDAQ, DOW, S&P 500)" : "Carta Indeks Utama Pasaran (FBMKLCI)"}
+                      </span>
+                    </div>
+
+                    <span className="text-xs px-3 py-1 rounded-lg border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 font-medium">
+                      {openIndexChart ? "Tutup ▲" : "Buka ▼"}
+                    </span>
+                  </div>
+
+                  {openIndexChart && (
+                    <div className="border-t border-gray-200 dark:border-gray-800">
+                      <IndexChart market={currentMarket} theme={params.theme} />
+                    </div>
+                  )}
                 </section>
               </>
             )}
