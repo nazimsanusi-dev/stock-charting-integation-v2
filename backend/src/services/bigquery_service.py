@@ -421,7 +421,7 @@ class BigQueryService:
                 FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', created_at) AS Insert_Date
             FROM `{self.project_id}.{self.dataset_id}.stock_monitoring`
             WHERE is_active = TRUE
-            ORDER BY created_at DESC
+            ORDER BY status ASC
         """
         rows = await self._execute_query(query)
         if not rows:
