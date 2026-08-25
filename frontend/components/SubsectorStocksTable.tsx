@@ -929,8 +929,11 @@ export function SubsectorStocksTable({
                         const changeVal = parseFloat(
                           String(item.Change_Percent || "0").replace("%", "").replace("+", "")
                         );
-                        const isPos = changeVal > 0;
-                        const isNeg = changeVal < 0;
+ 
+                        const changePct = typeof item.Change_Percent === "number" ? item.Change_Percent : parseFloat(item.Change_Percent);
+
+                        const isPos = !isNaN(changeVal) ? changeVal > 0 : !isNaN(changePct) && changePct > 0;
+                        const isNeg = !isNaN(changeVal) ? changeVal < 0 : !isNaN(changePct) && changePct < 0;
                         const isSelected = selectedStock?.Code === item.Code;
                         const status = monitorStatus[item.Code] || "idle";
 
@@ -981,14 +984,18 @@ export function SubsectorStocksTable({
                                     isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
                                   }`}
                                 >
-                                  {item.Change ?? "-"}
+                                  {!isNaN(changeVal)
+                                    ? `${changeVal > 0 ? "+" : ""}${changeVal.toFixed(2)}`
+                                    : "-"}
                                 </td>
                                 <td
                                   className={`py-2 px-3 text-right font-mono font-bold ${
                                     isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
                                   }`}
                                 >
-                                  {item.Change_Percent ?? "-"}
+                                  {!isNaN(changePct)
+                                    ? `${changePct > 0 ? "+" : ""}${changePct.toFixed(2)}%`
+                                    : "-"}
                                 </td>
                                 <td className="py-2 px-3 text-center">
                                   {renderRecommendationBadge(item.recommendation)}
