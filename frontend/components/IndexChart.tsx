@@ -68,7 +68,7 @@ function SingleIndexCard({
       <div className="flex-1 min-h-0 w-full p-1 relative">
         {loading ? (
           <div className="h-full flex items-center justify-center text-xs text-gray-400">
-            <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan carta {item.name}...
+            <span className="w-3 h-3 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />  Memuatkan carta {item.name}...
           </div>
         ) : error ? (
           <div className="h-full flex flex-col items-center justify-center p-4 text-center space-y-2">

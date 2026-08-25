@@ -12,7 +12,7 @@ const StockChart = dynamic(
     ssr: false,
     loading: () => (
       <div className="h-full min-h-[300px] flex items-center justify-center text-xs text-gray-400">
-        <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan carta...
+        <span className="w-3 h-3 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" /> Memuatkan carta...
       </div>
     ),
   }
@@ -1183,7 +1183,7 @@ export function SubsectorStocksTable({
                     <>
                       {chart.loading ? (
                         <div className="h-full flex items-center justify-center text-xs text-gray-400">
-                          <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan carta...
+                          <span className="w-3 h-3 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" /> Memuatkan carta...
                         </div>
                       ) : chart.error ? (
                         <div className="h-full flex flex-col items-center justify-center p-6 text-center space-y-2">

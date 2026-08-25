@@ -533,8 +533,7 @@ export function Sidebar({ params, onChange }: Props) {
                 <div className="flex flex-col gap-0.5 max-h-56 overflow-y-auto pr-1 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-gray-700/60 [&::-webkit-scrollbar-thumb]:rounded-full">
                   {loadingStocks && (
                     <div className="flex items-center gap-2 py-3 px-2 text-xs text-gray-400">
-                      <span className="w-3 h-3 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" />
-                      <span>Memuatkan senarai saham...</span>
+                      <span className="w-3 h-3 border-2 border-teal-500 border-t-transparent rounded-full animate-spin" /> Memuatkan senarai saham...
                     </div>
                   )}
 
