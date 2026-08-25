@@ -874,6 +874,12 @@ export function SubsectorStocksTable({
 
                         {market === "US" ? (
                           <>
+                            <th onClick={() => handleSort("Change")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
+                              Change <SortIcon field="Change" currentField={sortField} direction={sortDirection} />
+                            </th>
+                            <th onClick={() => handleSort("Change_Percent")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500">
+                              Change % <SortIcon field="Change_Percent" currentField={sortField} direction={sortDirection} />
+                            </th>
                             <th onClick={() => handleSort("recommendation")} className="py-2.5 px-3 text-center cursor-pointer hover:text-amber-500">
                               Rec. <SortIcon field="recommendation" currentField={sortField} direction={sortDirection} />
                             </th>

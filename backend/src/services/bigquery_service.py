@@ -268,8 +268,8 @@ class BigQueryService:
                         s.id AS Code, 
                         'Yes' AS Shariah, 
                         SAFE_CAST(s.currentPrice AS FLOAT64) AS Price, 
-                        0.0 AS Change, 
-                        '0.00%' AS Change_Percent, 
+                        priceChange1D AS Change, 
+                        priceChange1DPercent AS Change_Percent, 
                         0 AS Volume, 
                         ROUND(SAFE_CAST(s.marketCapitalization AS FLOAT64) / 1000000, 2) AS MCap_M, 
                         NULL AS PE, 
@@ -282,7 +282,7 @@ class BigQueryService:
                     FROM `etl-stock-screener-bursa.us_stocks_data.shariah_stocks` s
                     {join_sql}
                     {where_sql}
-                    ORDER BY Price DESC
+                    ORDER BY Change_Percent DESC
                 """
             else:
                 join_sql = (
