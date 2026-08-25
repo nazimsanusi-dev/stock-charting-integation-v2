@@ -976,6 +976,20 @@ export function SubsectorStocksTable({
 
                             {market === "US" ? (
                               <>
+                                <td
+                                  className={`py-2 px-3 text-right font-mono font-medium ${
+                                    isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
+                                  }`}
+                                >
+                                  {item.Change ?? "-"}
+                                </td>
+                                <td
+                                  className={`py-2 px-3 text-right font-mono font-bold ${
+                                    isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
+                                  }`}
+                                >
+                                  {item.Change_Percent ?? "-"}
+                                </td>
                                 <td className="py-2 px-3 text-center">
                                   {renderRecommendationBadge(item.recommendation)}
                                 </td>
