@@ -926,14 +926,21 @@ export function SubsectorStocksTable({
                     </thead>
                     <tbody className="divide-y divide-gray-200 dark:divide-gray-800/60">
                       {paginatedStocks.map((item: any, idx: number) => {
-                        const changeVal = parseFloat(
-                          String(item.Change_Percent || "0").replace("%", "").replace("+", "")
-                        );
- 
-                        const changePct = typeof item.Change_Percent === "number" ? item.Change_Percent : parseFloat(item.Change_Percent);
+                        // 1. Parsing Nilai Bersih untuk Change & Change_Percent
+                        const changeVal =
+                          typeof item.Change === "number"
+                            ? item.Change
+                            : parseFloat(String(item.Change || "").replace(/[+%\s]/g, ""));
 
+                        const changePct =
+                          typeof item.Change_Percent === "number"
+                            ? item.Change_Percent
+                            : parseFloat(String(item.Change_Percent || "").replace(/[+%\s]/g, ""));
+
+                        // 2. Semak Status Positif / Negatif
                         const isPos = !isNaN(changeVal) ? changeVal > 0 : !isNaN(changePct) && changePct > 0;
                         const isNeg = !isNaN(changeVal) ? changeVal < 0 : !isNaN(changePct) && changePct < 0;
+
                         const isSelected = selectedStock?.Code === item.Code;
                         const status = monitorStatus[item.Code] || "idle";
 
@@ -951,16 +958,20 @@ export function SubsectorStocksTable({
                                 : "hover:bg-gray-100/70 dark:hover:bg-gray-800/50"
                             }`}
                           >
+                            {/* Kolum Nama (Sticky Left) */}
                             <td
                               className={`py-2 px-3 text-gray-800 dark:text-gray-200 truncate min-w-[130px] max-w-[130px] sticky left-0 z-[5] border-r border-gray-200 dark:border-gray-800 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${stickyBg}`}
                             >
                               {isSelected && <span className="text-amber-500 mr-1">▶</span>}
                               {item.Name}
                             </td>
+
+                            {/* Kolum Kod */}
                             <td className="py-2 px-3 font-mono font-bold text-gray-900 dark:text-gray-100 min-w-[75px] max-w-[75px]">
                               {item.Code}
                             </td>
 
+                            {/* Kolum Shariah */}
                             <td className="py-2 px-2 text-center">
                               {item.Shariah === "Yes" ? (
                                 <span className="px-1 py-0.5 text-[9px] font-bold rounded bg-emerald-500/10 text-emerald-600 border border-emerald-500/30">
@@ -971,32 +982,38 @@ export function SubsectorStocksTable({
                               )}
                             </td>
 
+                            {/* Kolum Harga Semasa */}
                             <td className="py-2 px-3 text-right font-mono font-semibold text-gray-900 dark:text-gray-100">
                               {item.Price !== null && item.Price !== undefined && !isNaN(Number(item.Price))
                                 ? Number(item.Price).toFixed(2)
                                 : "-"}
                             </td>
 
+                            {/* Kolum Perubahan Nilai (Change) */}
+                            <td
+                              className={`py-2 px-3 text-right font-mono font-medium ${
+                                isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
+                              }`}
+                            >
+                              {!isNaN(changeVal)
+                                ? `${changeVal > 0 ? "+" : ""}${changeVal.toFixed(2)}`
+                                : "-"}
+                            </td>
+
+                            {/* Kolum Perubahan Peratus (Change %) */}
+                            <td
+                              className={`py-2 px-3 text-right font-mono font-bold ${
+                                isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
+                              }`}
+                            >
+                              {!isNaN(changePct)
+                                ? `${changePct > 0 ? "+" : ""}${changePct.toFixed(2)}%`
+                                : "-"}
+                            </td>
+
+                            {/* Kolum Tambahan Mengikut Pasaran */}
                             {market === "US" ? (
                               <>
-                                <td
-                                  className={`py-2 px-3 text-right font-mono font-medium ${
-                                    isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
-                                  }`}
-                                >
-                                  {!isNaN(changeVal)
-                                    ? `${changeVal > 0 ? "+" : ""}${changeVal.toFixed(2)}`
-                                    : "-"}
-                                </td>
-                                <td
-                                  className={`py-2 px-3 text-right font-mono font-bold ${
-                                    isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
-                                  }`}
-                                >
-                                  {!isNaN(changePct)
-                                    ? `${changePct > 0 ? "+" : ""}${changePct.toFixed(2)}%`
-                                    : "-"}
-                                </td>
                                 <td className="py-2 px-3 text-center">
                                   {renderRecommendationBadge(item.recommendation)}
                                 </td>
@@ -1004,7 +1021,9 @@ export function SubsectorStocksTable({
                                   {renderCapClassBadge(item.marketCapClassification)}
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono text-gray-600 dark:text-gray-300">
-                                  {item.MCap_M !== null && item.MCap_M !== undefined ? Number(item.MCap_M).toLocaleString() : "-"}
+                                  {item.MCap_M !== null && item.MCap_M !== undefined
+                                    ? Number(item.MCap_M).toLocaleString()
+                                    : "-"}
                                 </td>
                                 <td className="py-2 px-3 text-left text-gray-500 dark:text-gray-400 truncate max-w-[110px]">
                                   {item.Scraped_Sector || "-"}
@@ -1015,25 +1034,15 @@ export function SubsectorStocksTable({
                               </>
                             ) : (
                               <>
-                                <td
-                                  className={`py-2 px-3 text-right font-mono font-medium ${
-                                    isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
-                                  }`}
-                                >
-                                  {item.Change ?? "-"}
-                                </td>
-                                <td
-                                  className={`py-2 px-3 text-right font-mono font-bold ${
-                                    isPos ? "text-emerald-500" : isNeg ? "text-rose-500" : "text-gray-400"
-                                  }`}
-                                >
-                                  {item.Change_Percent ?? "-"}
-                                </td>
                                 <td className="py-2 px-3 text-right font-mono text-gray-500 dark:text-gray-400">
-                                  {item.Volume ?? "-"}
+                                  {item.Volume !== null && item.Volume !== undefined
+                                    ? Number(item.Volume).toLocaleString()
+                                    : "-"}
                                 </td>
                                 <td className="py-2 px-3 text-right font-mono text-gray-600 dark:text-gray-300">
-                                  {item.MCap_M ?? "-"}
+                                  {item.MCap_M !== null && item.MCap_M !== undefined
+                                    ? Number(item.MCap_M).toLocaleString()
+                                    : "-"}
                                 </td>
                                 <td className="py-2 px-3 text-left text-gray-500 dark:text-gray-400 truncate max-w-[110px]">
                                   {item.Scraped_Sector || "-"}
@@ -1044,6 +1053,7 @@ export function SubsectorStocksTable({
                               </>
                             )}
 
+                            {/* Kolum Tindakan Monitoring (Sticky Right) */}
                             <td
                               className={`py-1.5 px-2 text-center sticky right-0 z-[5] w-12 min-w-[48px] border-l border-gray-200 dark:border-gray-800 ${stickyBg}`}
                             >
@@ -1056,7 +1066,7 @@ export function SubsectorStocksTable({
                                 }}
                                 className={`w-6 h-6 rounded flex items-center justify-center text-xs font-bold transition-all mx-auto ${
                                   status === "success"
-                                    ? "bg-emerald-500 text-white shadow-sm"
+                                    ? "bg-emerald-500 text-white shadow-xs"
                                     : status === "loading"
                                     ? "bg-gray-200 dark:bg-slate-700 text-gray-400"
                                     : "bg-[#26A69A]/15 text-[#26A69A] hover:bg-[#26A69A] hover:text-white border border-[#26A69A]/30"
