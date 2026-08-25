@@ -409,6 +409,7 @@ class BigQueryService:
             SELECT 
                 name AS Name,
                 symbol AS Symbol,
+                FORMAT_TIMESTAMP('%Y-%m-%d', created_at) AS Insert_Date,
                 insert_price AS Insert_Price,
                 current_price AS Price,
                 tp_price AS TP_Price,
@@ -417,8 +418,7 @@ class BigQueryService:
                 status AS Status,
                 sector AS Sector,
                 subsector AS Subsector,
-                source_table AS Source,
-                FORMAT_TIMESTAMP('%Y-%m-%d %H:%M', created_at) AS Insert_Date
+                source_table AS Source
             FROM `{self.project_id}.{self.dataset_id}.stock_monitoring`
             WHERE is_active = TRUE
             ORDER BY status ASC
@@ -426,7 +426,7 @@ class BigQueryService:
         rows = await self._execute_query(query)
         if not rows:
             return {
-                "headers": ["Name", "Symbol", "Insert_Price", "Price", "TP_Price", "SL_Price", "PnL", "Status", "Sector", "Subsector", "Source", "Insert_Date"],
+                "headers": ["Name", "Symbol", "Insert_Date", "Insert_Price", "Price", "TP_Price", "SL_Price", "PnL", "Status", "Sector", "Subsector", "Source"],
                 "rows": []
             }
 
