@@ -148,7 +148,9 @@ function StockCard({
           <div className="flex flex-col h-full w-full">
             {primaryData.loading ? (
               <div className="flex-1 flex items-center justify-center text-xs text-gray-400 dark:text-gray-500">
-                <span className="animate-spin mr-1.5">⏳</span> Memuatkan data carta...
+                <span className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping"></span>{" "} Loading chart...
+                </span>
               </div>
             ) : primaryData.data ? (
               <div className="flex-1 min-h-0 w-full">
