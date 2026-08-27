@@ -276,7 +276,9 @@ function SingleStockGridCard({
       <div className="flex-1 min-h-0 w-full p-1 relative overflow-hidden">
         {loading ? (
           <div className="h-full flex items-center justify-center text-xs text-gray-400">
-            <span className="animate-spin mr-1.5">⏳</span> Memuatkan {item.Code}...
+                <span className="flex items-center gap-1.5">
+                      <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping"></span>{" "} Memuatkan {item.Code}...
+                </span>
           </div>
         ) : error ? (
           <div className="h-full flex items-center justify-center text-xs text-rose-500">
@@ -1187,7 +1189,9 @@ export function SubsectorStocksTable({
                         <div className="flex-1 min-h-0">
                           {chart.loading ? (
                             <div className="h-full flex items-center justify-center text-xs text-gray-400">
-                              <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan Daily (1D)...
+                              <span className="flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping"></span>{" "} Memuatkan Daily (1D)...
+                              </span>
                             </div>
                           ) : chart.data ? (
                             <StockChart data={chart.data} ticker={activeTicker || ""} config={GRID_CHART_CONFIG} theme={theme} />
@@ -1205,7 +1209,9 @@ export function SubsectorStocksTable({
                         <div className="flex-1 min-h-0">
                           {weeklyChart.loading ? (
                             <div className="h-full flex items-center justify-center text-xs text-gray-400">
-                              <span className="animate-spin inline-block mr-2">⏳</span> Memuatkan Weekly (1W)...
+                              <span className="flex items-center gap-1.5">
+                                    <span className="h-2 w-2 rounded-full bg-blue-500 animate-ping"></span>{" "} Memuatkan Weekly (1W)...
+                              </span>
                             </div>
                           ) : weeklyChart.data ? (
                             <StockChart data={weeklyChart.data} ticker={activeTicker || ""} config={GRID_CHART_CONFIG} theme={theme} />
