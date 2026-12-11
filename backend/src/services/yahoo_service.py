@@ -32,6 +32,9 @@ async def fetch_ohlcv(ticker: str, period: str = "1y", interval: str = "1d") -> 
     }.items())
 
     resp = await fetch(url, method="GET", headers=headers)
+    if resp.status == 404:
+        # Ticker tidak wujud di Yahoo: tiada data (endpoint pulangkan 404)
+        return []
     if not resp.ok:
         raise Exception(f"Yahoo Finance HTTP {resp.status}")
 

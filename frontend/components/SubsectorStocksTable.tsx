@@ -408,6 +408,10 @@ export function SubsectorStocksTable({
     setSearchQuery("");
     setMinPrice(defaultMinPrice);
     setIsEmaBullish(false);
+    // Buang senarai & saham terpilih pasaran lama supaya carta tidak meminta
+    // kod MY sebagai ticker US (atau sebaliknya) sementara menunggu data baharu
+    setStocks([]);
+    setSelectedStock(null);
     loadStocks("", "", defaultMinPrice, false, market);
   }, [market]);
 
