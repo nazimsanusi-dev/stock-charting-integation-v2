@@ -252,5 +252,130 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(json.loads(res.body), {"status": "ok"})
 
 
+# ---------------------------------------------------------------------------
+# Bug fixes #5, #7, #10
+# ---------------------------------------------------------------------------
+def _bars(n=60):
+    return [
+        {"time": 1700000000 + i * 86400, "open": 1.0 + i, "high": 2.0 + i,
+         "low": 0.5 + i, "close": 1.5 + i, "volume": 1000.0}
+        for i in range(n)
+    ]
+
+
+class MonitoringSymbolTests(unittest.TestCase):
+    """#5: US stocks must not be stored with the Bursa '.KL' suffix."""
+
+    def setUp(self):
+        FETCH_CALLS.clear()
+        FETCH_REPLY.update(status=200, payload={})
+
+    def _symbol(self, payload):
+        row = run(BigQueryService("proj", "tok").insert_stock_monitoring(payload))
+        sent = json.loads(FETCH_CALLS[-1][1].body)["rows"][0]["json"]
+        self.assertEqual(sent["symbol"], row["symbol"])
+        return row["symbol"]
+
+    def test_us_symbol_has_no_kl_suffix(self):
+        self.assertEqual(self._symbol({"code": "aapl", "price": "190", "market": "US"}), "AAPL")
+
+    def test_us_symbol_strips_stray_kl_suffix(self):
+        self.assertEqual(self._symbol({"code": "AAPL.KL", "price": "190", "market": "US"}), "AAPL")
+
+    def test_my_symbol_gets_kl_suffix(self):
+        self.assertEqual(self._symbol({"code": "1155", "price": "9.5", "market": "MY"}), "1155.KL")
+        self.assertEqual(self._symbol({"code": "1155.KL", "price": "9.5"}), "1155.KL")
+
+    def test_us_price_with_dollar_sign(self):
+        row = run(BigQueryService("p", "t").insert_stock_monitoring(
+            {"code": "AAPL", "price": "$190.50", "market": "US"}))
+        self.assertEqual(row["insert_price"], 190.5)
+
+
+class SubsectorOhlcQueryTests(unittest.TestCase):
+    """#7: single-subsector OHLC must not drop the volume column, and the id
+    must travel as a query parameter."""
+
+    def setUp(self):
+        FETCH_CALLS.clear()
+        FETCH_REPLY.update(status=200, payload={})
+
+    def test_query_keeps_volume_and_uses_parameter(self):
+        run(BigQueryService("p", "t").get_subsector_single_ohlc(7, market="MY"))
+        sent = json.loads(FETCH_CALLS[-1][1].body)
+        self.assertIn("*", sent["query"].split("FROM")[0])
+        self.assertIn("@subsector_id", sent["query"])
+        self.assertEqual(sent["queryParameters"][0]["parameterValue"]["value"], "7")
+
+
+class BadRequestTests(unittest.TestCase):
+    """#10: bad input gives 4xx, upstream failures give 502, never a crash."""
+
+    def setUp(self):
+        import src.services.yahoo_service as yahoo
+        import src.services.sheets_service as sheets
+        self.yahoo, self.sheets = yahoo, sheets
+        self._orig = (yahoo.fetch_ohlcv, sheets.get_table_data,
+                      sheets.get_worksheet_names, sheets.get_stock_list)
+        os.environ["GCP_SERVICE_ACCOUNT"] = '{"client_email":"x","private_key":"y"}'
+
+        async def bars(ticker, period, interval):
+            return _bars()
+
+        yahoo.fetch_ohlcv = bars
+
+    def tearDown(self):
+        (self.yahoo.fetch_ohlcv, self.sheets.get_table_data,
+         self.sheets.get_worksheet_names, self.sheets.get_stock_list) = self._orig
+        os.environ.pop("GCP_SERVICE_ACCOUNT", None)
+
+    def _call(self, path):
+        return run(worker.on_fetch(_Request(f"https://api.example.com{path}"), _Env()))
+
+    def test_non_numeric_subsector_id_is_400(self):
+        self.assertEqual(self._call("/api/subsector_ohlc/abc").status, 400)
+
+    def test_ema_period_zero_and_huge_are_ignored(self):
+        res = self._call("/api/chart?ticker=1155.KL&ema_periods=0,10,99999")
+        self.assertEqual(res.status, 200, res.body)
+        self.assertEqual(list(json.loads(res.body)["indicators"]["ema"]), ["10"])
+
+    def test_too_many_ema_periods_are_capped(self):
+        periods = ",".join(str(i) for i in range(1, 50))
+        res = self._call(f"/api/chart?ticker=AAPL&ema_periods={periods}")
+        self.assertEqual(res.status, 200)
+        self.assertLessEqual(len(json.loads(res.body)["indicators"]["ema"]), 10)
+
+    def test_invalid_ticker_is_400(self):
+        for t in ("../v7/x", "AAPL%3Fa%3D1", "A" * 40):
+            self.assertEqual(self._call(f"/api/chart?ticker={t}").status, 400, t)
+
+    def test_index_ticker_is_allowed(self):
+        self.assertEqual(self._call("/api/chart?ticker=%5EKLSE").status, 200)
+
+    def test_yahoo_failure_is_502_without_details(self):
+        async def fail(*a):
+            raise Exception("Yahoo Finance HTTP 429 secret")
+
+        self.yahoo.fetch_ohlcv = fail
+        res = self._call("/api/chart?ticker=AAPL")
+        self.assertEqual(res.status, 502)
+        self.assertNotIn("secret", res.body)
+
+    def test_sheets_failure_is_502_without_details(self):
+        async def fail(*a):
+            raise Exception("Sheets API error 403: secret")
+
+        self.sheets.get_table_data = fail
+        self.sheets.get_worksheet_names = fail
+        self.sheets.get_stock_list = fail
+        url = "https://docs.google.com/spreadsheets/d/abc/edit"
+        for path in (f"/api/table?sheet_url={url}", f"/api/worksheets?sheet_url={url}",
+                     f"/api/stocks?sheet_url={url}"):
+            res = self._call(path)
+            self.assertEqual(res.status, 502, path)
+            self.assertNotIn("secret", res.body)
+
+
 if __name__ == "__main__":
     unittest.main()

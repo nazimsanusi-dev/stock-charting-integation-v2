@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { api } from "@/lib/api";
 import type { ChartData } from "@/lib/types";
 
@@ -17,8 +17,11 @@ export function useChartData(
   const [error, setError] = useState<string | null>(null);
 
   const emaKey = emaPeriods.join(",");
+  // Setiap panggilan dapat id; respons lama (ticker/timeframe sebelumnya) diabaikan
+  const requestIdRef = useRef(0);
 
   const fetch = useCallback(async () => {
+    const requestId = ++requestIdRef.current;
     if (!ticker) {
       setData(null);
       setError(null);
@@ -30,17 +33,23 @@ export function useChartData(
     setError(null);
     try {
       const result = await api.getChartData(ticker, period, interval, emaPeriods);
+      if (requestId !== requestIdRef.current) return;
       setData(result);
     } catch (e) {
+      if (requestId !== requestIdRef.current) return;
       setError(e instanceof Error ? e.message : String(e));
       setData(null);
     } finally {
-      setLoading(false);
+      if (requestId === requestIdRef.current) setLoading(false);
     }
   }, [ticker, period, interval, emaKey]);
 
   useEffect(() => {
     fetch();
+    return () => {
+      // Komponen unmount / input bertukar: abaikan respons yang masih dalam perjalanan
+      requestIdRef.current++;
+    };
   }, [fetch]);
 
   return { data, loading, error, refetch: fetch };

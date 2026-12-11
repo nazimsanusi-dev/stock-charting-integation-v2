@@ -230,13 +230,16 @@ class BigQueryService:
             else "etl-stock-screener-bursa.bursa_dataset.subsector_ohlc"
         )
 
+        # SELECT * supaya lajur volume ikut sekali jika jadual mempunyainya.
         query = f"""
-            SELECT date, open, high, low, close
+            SELECT *
             FROM `{table}`
-            WHERE subsector_id = {int(subsector_id)}
+            WHERE subsector_id = @subsector_id
             ORDER BY date ASC
         """
-        rows = await self._execute_query(query)
+        rows = await self._execute_query(
+            query, [("subsector_id", "INT64", int(subsector_id))]
+        )
         if not rows:
             return []
         return rows
@@ -356,10 +359,19 @@ class BigQueryService:
     async def insert_stock_monitoring(self, payload: dict) -> dict:
         """Streaming Insert ke dalam BigQuery table stock_monitoring menggunakan REST API."""
         raw_code = str(payload.get("code", "")).strip()
-        symbol = raw_code if raw_code.endswith(".KL") else f"{raw_code}.KL"
+        market = str(payload.get("market", "MY")).upper()
+        if market == "US":
+            # Saham US: simbol Yahoo tanpa akhiran Bursa
+            code = raw_code.upper()
+            symbol = code[:-3] if code.endswith(".KL") else code
+        else:
+            symbol = raw_code if raw_code.upper().endswith(".KL") else f"{raw_code}.KL"
         name = str(payload.get("name", raw_code)).strip()
 
-        raw_price = str(payload.get("price", "0")).replace(",", "").replace("RM", "").strip()
+        raw_price = (
+            str(payload.get("price", "0"))
+            .replace(",", "").replace("RM", "").replace("$", "").strip()
+        )
         try:
             insert_price = round(float(raw_price), 3)
         except ValueError:

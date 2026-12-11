@@ -184,7 +184,9 @@ export default function Home() {
   const isSubsectorView = activeTab === "subsector" || activeTab === "us_subsector";
 
   // Fungsi Panggilan API Subsektor Dinamik mengikut Pasaran (MY / US)
+  const subsectorRequestRef = useRef(0);
   const fetchSubsectorData = useCallback(async () => {
+    const requestId = ++subsectorRequestRef.current;
     setLoadingSubsector(true);
     setSubsectorError(null);
 
@@ -194,17 +196,20 @@ export default function Home() {
         api.subsectorHeatmap(currentMarket),
         api.subsectorBulkOHLC(currentMarket),
       ]);
+      // Pengguna dah tukar pasaran semasa menunggu: abaikan data lama
+      if (requestId !== subsectorRequestRef.current) return;
 
       setRanksData(Array.isArray(ranks) ? ranks : []);
       setHeatmapData(Array.isArray(heatmap) ? heatmap : []);
       setOhlcBulkData(ohlcBulk && typeof ohlcBulk === "object" ? ohlcBulk : {});
     } catch (err: any) {
+      if (requestId !== subsectorRequestRef.current) return;
       console.error(`Failed to fetch ${currentMarket} subsector data:`, err);
       setSubsectorError(
         err?.message || `Gagal mengambil data pasaran ${currentMarket} dari server. Sila semak sambungan API.`
       );
     } finally {
-      setLoadingSubsector(false);
+      if (requestId === subsectorRequestRef.current) setLoadingSubsector(false);
     }
   }, [currentMarket]);
 

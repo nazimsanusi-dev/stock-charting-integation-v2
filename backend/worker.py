@@ -15,6 +15,17 @@ DEFAULT_ALLOWED_ORIGINS = (
 
 # Kod saham: 1155, 0296.KL, AAPL, BRK-B, ^KLSE
 _CODE_RE = re.compile(r"^[A-Za-z0-9.\-^]{1,20}$")
+# Simbol Yahoo: termasuk indeks (^KLSE), forex/futures (EURUSD=X, GC=F)
+_TICKER_RE = re.compile(r"^[A-Za-z0-9._\-^=]{1,20}$")
+_MAX_EMA_PERIODS = 10
+_MAX_EMA_PERIOD = 500
+
+
+def _upstream_error(message: str):
+  """Ralat dari perkhidmatan luar (Yahoo / Google Sheets): log butiran,
+  pulangkan 502 dengan mesej umum."""
+  print(traceback.format_exc())
+  return _json({"error": message}, status=502)
 
 
 def _allowed_origins() -> set[str]:
@@ -238,6 +249,8 @@ async def _route(request, env):
       and path != "/api/subsector_ohlc/bulk"
   ):
     subsector_id = path.replace("/api/subsector_ohlc/", "").strip().split("/")[0]
+    if not subsector_id.isdigit():
+      return _json({"error": "subsector_id mesti nombor"}, status=400)
     try:
       bq = await _get_bq_service(env)
       rows = await bq.get_subsector_single_ohlc(
@@ -326,7 +339,10 @@ async def _route(request, env):
     sa = settings.gcp_service_account
     if not sa:
       return _json({"error": "GCP credentials not configured"}, 503)
-    names = await get_worksheet_names(sheet_url, sa)
+    try:
+      names = await get_worksheet_names(sheet_url, sa)
+    except Exception:
+      return _upstream_error("Gagal mengambil senarai worksheet dari Google Sheets.")
     return _json({"worksheets": names})
 
   if path == "/api/stocks":
@@ -341,13 +357,16 @@ async def _route(request, env):
       return _json({"error": "GCP credentials not configured"}, 503)
 
     try:
-      stocks = await get_stock_list(sheet_url, worksheet or "Sheet1", sa)
-    except Exception as e:
-      all_sheets = await get_worksheet_names(sheet_url, sa)
-      if all_sheets:
+      try:
+        stocks = await get_stock_list(sheet_url, worksheet or "Sheet1", sa)
+      except Exception:
+        # Worksheet tiada: cuba worksheet pertama
+        all_sheets = await get_worksheet_names(sheet_url, sa)
+        if not all_sheets:
+          raise
         stocks = await get_stock_list(sheet_url, all_sheets[0], sa)
-      else:
-        raise e
+    except Exception:
+      return _upstream_error("Gagal mengambil senarai saham dari Google Sheets.")
 
     return _json({"stocks": stocks})
 
@@ -361,25 +380,37 @@ async def _route(request, env):
     sa = settings.gcp_service_account
     if not sa:
       return _json({"error": "GCP credentials not configured"}, 503)
-    table = await get_table_data(sheet_url, worksheet, sa)
+    try:
+      table = await get_table_data(sheet_url, worksheet, sa)
+    except Exception:
+      return _upstream_error("Gagal mengambil data jadual dari Google Sheets.")
     return _json(table)
 
   if path == "/api/chart":
     from src.services import indicators as ind
     from src.services import yahoo_service
 
-    ticker = q("ticker")
+    ticker = (q("ticker") or "").strip()
     if not ticker:
       return _json({"error": "ticker required"}, 400)
+    if not _TICKER_RE.match(ticker):
+      return _json({"error": "ticker tidak sah"}, 400)
     period = q("period", "1y")
     interval = q("interval", "1d")
     ema_str = q("ema_periods", "10,20,50")
-    bars = await yahoo_service.fetch_ohlcv(ticker, period, interval)
+    ema_periods = []
+    for p in ema_str.split(","):
+      p = p.strip()
+      if p.isdigit() and 1 <= int(p) <= _MAX_EMA_PERIOD and int(p) not in ema_periods:
+        ema_periods.append(int(p))
+    ema_periods = ema_periods[:_MAX_EMA_PERIODS] or [5, 10, 20, 50, 100, 200]
+
+    try:
+      bars = await yahoo_service.fetch_ohlcv(ticker, period, interval)
+    except Exception:
+      return _upstream_error("Gagal mengambil data harga dari Yahoo Finance.")
     if not bars:
       return _json({"error": f"No data for '{ticker}'"}, 404)
-    ema_periods = [
-        int(p) for p in ema_str.split(",") if p.strip().isdigit()
-    ] or [5, 10, 20, 50, 100, 200]
 
     return _json(
         {

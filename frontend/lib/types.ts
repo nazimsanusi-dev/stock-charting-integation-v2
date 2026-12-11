@@ -18,13 +18,20 @@ export interface OHLCVBar {
   volume: number;
 }
 
+export interface CvdCandle {
+  open: number;
+  high: number;
+  low: number;
+  close: number;
+}
+
 export interface IndicatorData {
   ema: Record<string, (number | null)[]>;
   rsi: (number | null)[];
   macd: (number | null)[];
   macd_signal: (number | null)[];
   macd_histogram: (number | null)[];
-  cvd: number[];
+  cvd: CvdCandle[];
   cmf: (number | null)[];
 }
 

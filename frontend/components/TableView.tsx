@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback, useMemo } from "react";
+import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { api } from "@/lib/api";
 import type { SheetEntry, ChartData } from "@/lib/types";
 import { StockChart } from "./StockChart";
@@ -116,6 +116,8 @@ export function TableView({ selectedSheet, worksheet }: Props) {
 
   const [chartData, setChartData] = useState<ChartData | null>(null);
   const [chartLoading, setChartLoading] = useState(false);
+  // Hanya respons carta terakhir dipakai (klik baris berturut-turut)
+  const chartRequestRef = useRef(0);
 
   // Peraturan Paging Mengikut Mod
   const PAGE_SIZE = useMemo(() => {
@@ -143,6 +145,9 @@ export function TableView({ selectedSheet, worksheet }: Props) {
 
       setHeaders(data.headers || []);
       setRows(data.rows || []);
+      // Jadual baharu: buang carta saham dari jadual sebelumnya
+      chartRequestRef.current++;
+      setChartData(null);
       setSelectedRowIndex(0);
       setCurrentPage(1);
     } catch (e) {
@@ -224,25 +229,31 @@ export function TableView({ selectedSheet, worksheet }: Props) {
     const rawTicker = symIdx !== -1 ? row[symIdx] : null;
 
     if (rawTicker) {
+      const requestId = ++chartRequestRef.current;
       setChartLoading(true);
       try {
         const data = await api.getChartData(rawTicker);
-        setChartData(data);
+        if (requestId === chartRequestRef.current) setChartData(data);
       } catch (err) {
         console.error(`Gagal memuatkan carta untuk ${rawTicker}:`, err);
       } finally {
-        setChartLoading(false);
+        if (requestId === chartRequestRef.current) setChartLoading(false);
       }
     }
   };
 
   useEffect(() => {
     if (showChart && currentTicker && !chartData) {
+      const requestId = ++chartRequestRef.current;
       setChartLoading(true);
       api.getChartData(currentTicker)
-        .then(setChartData)
+        .then((d) => {
+          if (requestId === chartRequestRef.current) setChartData(d);
+        })
         .catch((err) => console.error("Error fetching initial chart:", err))
-        .finally(() => setChartLoading(false));
+        .finally(() => {
+          if (requestId === chartRequestRef.current) setChartLoading(false);
+        });
     }
   }, [showChart, currentTicker, chartData]);
 

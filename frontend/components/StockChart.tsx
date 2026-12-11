@@ -375,6 +375,7 @@ export const StockChart = memo(function StockChart({
     if (!containerRef.current || !data?.ohlcv?.length) return;
 
     let destroyed = false;
+    let resizeObserver: ResizeObserver | null = null;
 
     import("lightweight-charts").then(
       ({
@@ -657,7 +658,7 @@ export const StockChart = memo(function StockChart({
 
         redrawCanvasRef.current();
 
-        const resizeObserver = new ResizeObserver((entries) => {
+        resizeObserver = new ResizeObserver((entries) => {
         if (!entries || entries.length === 0 || !chartRef.current) return;
         const { width, height } = entries[0].contentRect;
 
@@ -676,15 +677,14 @@ export const StockChart = memo(function StockChart({
       });
 
       resizeObserver.observe(container);
-
-      return () => {
-        resizeObserver.disconnect();
-      };
       }
     );
 
     return () => {
       destroyed = true;
+      // Cleanup mesti di sini: nilai pulangan dari dalam .then() tidak pernah dipanggil
+      resizeObserver?.disconnect();
+      resizeObserver = null;
       chartRef.current?.remove();
       chartRef.current = null;
     };

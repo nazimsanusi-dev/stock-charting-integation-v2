@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useRef } from "react";
 import { api, MarketType } from "@/lib/api";
 import { useChartData } from "@/hooks/useChartData";
 import type { SubsectorRank, SubsectorStockItem, ChartData } from "@/lib/types";
@@ -362,12 +362,16 @@ export function SubsectorStocksTable({
   const gridPageSize = 6;
 
   // 1. Fungsi Utama Ambil Data
+  // Hanya respons permintaan terakhir dipakai (elak data pasaran/penapis lama)
+  const stocksRequestRef = useRef(0);
   const loadStocks = async (
     subName: string,
     search: string,
     minP: string,
-    emaBullish: boolean = isEmaBullish
+    emaBullish: boolean = isEmaBullish,
+    targetMarket: MarketType = market
   ) => {
+    const requestId = ++stocksRequestRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -375,9 +379,10 @@ export function SubsectorStocksTable({
         subName,
         search,
         minP,
-        market,
+        targetMarket,
         emaBullish
       );
+      if (requestId !== stocksRequestRef.current) return;
       setStocks(data);
       setCurrentPage(1);
       setGridPage(1);
@@ -387,25 +392,35 @@ export function SubsectorStocksTable({
         setSelectedStock(null);
       }
     } catch (err: any) {
+      if (requestId !== stocksRequestRef.current) return;
       setError("Gagal memuatkan senarai saham.");
       setSelectedStock(null);
     } finally {
-      setLoading(false);
+      if (requestId === stocksRequestRef.current) setLoading(false);
     }
   };
 
-  // 2. Reset Filter bila Tukar Market
+  // 2. Bila Tukar Market (dan semasa mula): reset penapis dan muat dengan
+  //    nilai baharu terus, bukan nilai penapis pasaran sebelumnya
   useEffect(() => {
+    const defaultMinPrice = market === "US" ? "1.0" : "0.3";
     setSelectedSubsector("");
     setSearchQuery("");
-    setMinPrice(market === "US" ? "1.0" : "0.3");
+    setMinPrice(defaultMinPrice);
     setIsEmaBullish(false);
+    loadStocks("", "", defaultMinPrice, false, market);
   }, [market]);
 
-  // 3. Auto Trigger bila Subsector / Market / Filter EMA berubah
+  // 3. Auto Trigger bila Subsector / Filter EMA berubah (bukan semasa mula:
+  //    efek #2 dah muatkan)
+  const filtersMountedRef = useRef(false);
   useEffect(() => {
+    if (!filtersMountedRef.current) {
+      filtersMountedRef.current = true;
+      return;
+    }
     loadStocks(selectedSubsector, searchQuery, minPrice, isEmaBullish);
-  }, [selectedSubsector, market, isEmaBullish]);
+  }, [selectedSubsector, isEmaBullish]);
 
   // 4. Form Submit
   const handleFilterSubmit = (e: React.FormEvent) => {
@@ -499,21 +514,16 @@ export function SubsectorStocksTable({
     setMonitorStatus((prev) => ({ ...prev, [code]: "loading" }));
 
     try {
-      const res = await fetch("https://stock-charting-integation-v2.nazimsanusi01.workers.dev/api/monitoring/add", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          code: item.Code,
-          name: item.Name,
-          price: item.Price,
-          sector: item.Scraped_Sector || "-",
-          subsector: item.Scraped_Subsector || "-",
-          source_table: market === "US" ? "US Subsector Analysis" : "Subsector Analysis",
-          market: market,
-        }),
+      // Guna klien API berpusat supaya ikut NEXT_PUBLIC_API_URL (dev → backend dev)
+      await api.addToMonitoring({
+        code: item.Code,
+        name: item.Name,
+        price: item.Price,
+        sector: item.Scraped_Sector || "-",
+        subsector: item.Scraped_Subsector || "-",
+        source_table: market === "US" ? "US Subsector Analysis" : "Subsector Analysis",
+        market: market,
       });
-
-      if (!res.ok) throw new Error("Gagal memasukkan rekod");
 
       setMonitorStatus((prev) => ({ ...prev, [code]: "success" }));
 
