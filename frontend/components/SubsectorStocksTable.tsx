@@ -348,6 +348,10 @@ export function SubsectorStocksTable({
   const [isCombineTf, setIsCombineTf] = useState<boolean>(false);
 
   const [stocks, setStocks] = useState<SubsectorStockItem[]>([]);
+  // Pasaran yang memuatkan `stocks`. Sejurus selepas tukar pasaran, senarai lama
+  // masih dalam state: jangan gabungkan kod MY dengan pasaran US (atau sebaliknya)
+  const [stocksMarket, setStocksMarket] = useState<MarketType | null>(null);
+  const isStocksForMarket = stocksMarket === market;
   const [selectedStock, setSelectedStock] = useState<SubsectorStockItem | null>(null);
   const [loading, setLoading] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
@@ -384,6 +388,7 @@ export function SubsectorStocksTable({
       );
       if (requestId !== stocksRequestRef.current) return;
       setStocks(data);
+      setStocksMarket(targetMarket);
       setCurrentPage(1);
       setGridPage(1);
       if (data && data.length > 0) {
@@ -432,7 +437,7 @@ export function SubsectorStocksTable({
     loadStocks(selectedSubsector, searchQuery, minPrice, isEmaBullish);
   };
 
-  const activeTicker = selectedStock?.Code
+  const activeTicker = isStocksForMarket && selectedStock?.Code
     ? market === "US"
       ? selectedStock.Code.replace(".KL", "").trim().toUpperCase()
       : selectedStock.Code.includes(".KL")
@@ -474,7 +479,7 @@ export function SubsectorStocksTable({
 
   // 2. Susun Data secara Dinamik
   const sortedStocks = useMemo(() => {
-    if (!stocks || stocks.length === 0) return [];
+    if (!isStocksForMarket || !stocks || stocks.length === 0) return [];
     return [...stocks].sort((a: any, b: any) => {
       let aVal = a[sortField];
       let bVal = b[sortField];
@@ -495,7 +500,7 @@ export function SubsectorStocksTable({
       if (aVal > bVal) return sortDirection === "asc" ? 1 : -1;
       return 0;
     });
-  }, [stocks, sortField, sortDirection]);
+  }, [stocks, sortField, sortDirection, isStocksForMarket]);
 
   // 3. Pagination Jadual
   const totalPages = Math.ceil(sortedStocks.length / pageSize) || 1;
