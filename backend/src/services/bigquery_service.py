@@ -109,8 +109,21 @@ class BigQueryService:
         self.insert_endpoint = f"https://bigquery.googleapis.com/bigquery/v2/projects/{self.project_id}/datasets/{self.dataset_id}/tables/stock_monitoring/insertAll"
         
 
-    async def _execute_query(self, sql: str):
-        payload = json.dumps({"query": sql, "useLegacySql": False})
+    async def _execute_query(self, sql: str, params: list[tuple[str, str, object]] | None = None):
+        """Run a query. User input must go in `params` as (name, BigQuery type, value)
+        and be referenced as @name in the SQL, never formatted into the SQL text."""
+        body = {"query": sql, "useLegacySql": False}
+        if params:
+            body["parameterMode"] = "NAMED"
+            body["queryParameters"] = [
+                {
+                    "name": name,
+                    "parameterType": {"type": bq_type},
+                    "parameterValue": {"value": str(value)},
+                }
+                for name, bq_type, value in params
+            ]
+        payload = json.dumps(body)
 
         headers = Headers.new()
         headers.set("Authorization", f"Bearer {self.access_token}")
@@ -237,6 +250,17 @@ class BigQueryService:
             ema_bullish: bool = False,
         ):
             where_clauses = []
+            params: list[tuple[str, str, object]] = []
+
+            has_sub = bool(subsector_name) and subsector_name.strip() not in ["All Stock", "all", ""]
+            has_search = bool(search) and bool(search.strip())
+            has_min_price = min_price is not None and float(min_price) > 0
+            if has_sub:
+                params.append(("subsector", "STRING", subsector_name.strip()))
+            if has_search:
+                params.append(("search", "STRING", search.strip().lower()))
+            if has_min_price:
+                params.append(("min_price", "FLOAT64", float(min_price)))
 
             if market.upper() == "US":
                 join_sql = (
@@ -245,19 +269,17 @@ class BigQueryService:
                     else ""
                 )
 
-                if subsector_name and subsector_name not in ["All Stock", "all", ""]:
-                    clean_sub = subsector_name.replace("'", "\\'").strip()
-                    where_clauses.append(f"s.industry = '{clean_sub}'")
+                if has_sub:
+                    where_clauses.append("s.industry = @subsector")
 
-                if search and search.strip():
-                    clean_search = search.replace("'", "\\'").strip().lower()
+                if has_search:
                     where_clauses.append(
-                        f"(LOWER(s.name) LIKE '%{clean_search}%' OR LOWER(s.id) LIKE '%{clean_search}%')"
+                        "(STRPOS(LOWER(s.name), @search) > 0 OR STRPOS(LOWER(s.id), @search) > 0)"
                     )
 
-                if min_price is not None and min_price > 0:
+                if has_min_price:
                     where_clauses.append(
-                        f"SAFE_CAST(s.currentPrice AS FLOAT64) >= {min_price}"
+                        "SAFE_CAST(s.currentPrice AS FLOAT64) >= @min_price"
                     )
 
                 where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
@@ -291,19 +313,17 @@ class BigQueryService:
                     else ""
                 )
 
-                if subsector_name and subsector_name not in ["All Stock", "all", ""]:
-                    clean_sub = subsector_name.replace("'", "\\'").strip()
-                    where_clauses.append(f"s.Scraped_Subsector LIKE '%{clean_sub}%'")
+                if has_sub:
+                    where_clauses.append("STRPOS(s.Scraped_Subsector, @subsector) > 0")
 
-                if search and search.strip():
-                    clean_search = search.replace("'", "\\'").strip().lower()
+                if has_search:
                     where_clauses.append(
-                        f"(LOWER(s.Name) LIKE '%{clean_search}%' OR LOWER(s.Code) LIKE '%{clean_search}%')"
+                        "(STRPOS(LOWER(s.Name), @search) > 0 OR STRPOS(LOWER(CAST(s.Code AS STRING)), @search) > 0)"
                     )
 
-                if min_price is not None and min_price > 0:
+                if has_min_price:
                     where_clauses.append(
-                        f"SAFE_CAST(s.Price AS FLOAT64) >= {min_price}"
+                        "SAFE_CAST(s.Price AS FLOAT64) >= @min_price"
                     )
 
                 where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
@@ -330,7 +350,7 @@ class BigQueryService:
                     ORDER BY sort_change_pct DESC NULLS LAST
                 """
 
-            rows = await self._execute_query(query)
+            rows = await self._execute_query(query, params)
             return rows or []
 
     async def insert_stock_monitoring(self, payload: dict) -> dict:

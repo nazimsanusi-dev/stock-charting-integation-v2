@@ -1,17 +1,41 @@
 """Cloudflare Workers Python entry point — pure Python routing with BigQuery support."""
 import json
 import os
+import re
+import traceback
 from urllib.parse import parse_qs, urlparse
 import js
 from src.services.bigquery_service import BigQueryService, get_gcp_access_token
 
 
-def _create_headers(extra_headers: dict | None = None):
+DEFAULT_ALLOWED_ORIGINS = (
+    "https://stock-charting-fe.nazimsanusi01.workers.dev",
+    "http://localhost:3000",
+)
+
+# Kod saham: 1155, 0296.KL, AAPL, BRK-B, ^KLSE
+_CODE_RE = re.compile(r"^[A-Za-z0-9.\-^]{1,20}$")
+
+
+def _allowed_origins() -> set[str]:
+  """Origin frontend yang dibenarkan menulis data. Boleh ditukar melalui
+  env ALLOWED_ORIGINS (dipisahkan koma)."""
+  raw = os.environ.get("ALLOWED_ORIGINS", "").strip()
+  if raw:
+    return {o.strip().rstrip("/") for o in raw.split(",") if o.strip()}
+  return set(DEFAULT_ALLOWED_ORIGINS)
+
+
+def _create_headers(extra_headers: dict | None = None, origin: str | None = None):
   """Pembantu untuk membina objek JS Headers yang sah dengan CORS lengkap."""
   from js import Headers  # type: ignore[import]
 
   headers = Headers.new()
-  headers.set("access-control-allow-origin", "*")
+  if origin:
+    headers.set("access-control-allow-origin", origin)
+    headers.set("vary", "Origin")
+  else:
+    headers.set("access-control-allow-origin", "*")
   headers.set("access-control-allow-methods", "GET, POST, PUT, DELETE, OPTIONS")
   headers.set("access-control-allow-headers", "*")
 
@@ -34,6 +58,7 @@ def _load_env(env) -> None:
       "BIGQUERY_ACCESS_TOKEN": lambda: getattr(
           env, "BIGQUERY_ACCESS_TOKEN", None
       ),
+      "ALLOWED_ORIGINS": lambda: getattr(env, "ALLOWED_ORIGINS", None),
   }
   for key, getter in mapping.items():
     try:
@@ -60,7 +85,7 @@ def _clean_url(raw_url: str | None) -> str | None:
   return raw_url
 
 
-def _json(data, status=200, cache_seconds=0):
+def _json(data, status=200, cache_seconds=0, origin=None):
   from js import Response  # type: ignore[import]
 
   extra = {
@@ -71,8 +96,40 @@ def _json(data, status=200, cache_seconds=0):
   else:
     extra["cache-control"] = "no-store"
 
-  headers = _create_headers(extra)
+  headers = _create_headers(extra, origin)
   return Response.new(json.dumps(data), status=status, headers=headers)
+
+
+def _server_error(extra: dict | None = None):
+  """Log butiran ralat ke log Worker (wrangler tail) sahaja; jangan dedahkan
+  mesej dalaman atau traceback kepada klien."""
+  print(traceback.format_exc())
+  body = {"error": "Ralat pelayan dalaman. Sila cuba lagi."}
+  if extra:
+    body.update(extra)
+  return _json(body, status=500)
+
+
+def _validate_monitoring_payload(payload) -> str | None:
+  """Pulangkan mesej ralat jika payload tidak sah, atau None jika sah."""
+  if not isinstance(payload, dict):
+    return "Payload mesti objek JSON"
+  code = str(payload.get("code", "")).strip()
+  if not _CODE_RE.match(code):
+    return "Kod saham tidak sah"
+  raw_price = str(payload.get("price", "")).replace(",", "").replace("RM", "")
+  raw_price = raw_price.replace("$", "").strip()
+  try:
+    price = float(raw_price)
+  except ValueError:
+    return "Harga tidak sah"
+  if not (price > 0 and price < 1_000_000):
+    return "Harga tidak sah"
+  for field, limit in (("name", 100), ("sector", 100), ("subsector", 100),
+                       ("source_table", 50)):
+    if len(str(payload.get(field, ""))) > limit:
+      return f"Medan '{field}' terlalu panjang"
+  return None
 
 
 async def _get_bq_service(env):
@@ -113,29 +170,6 @@ async def _route(request, env):
 
   market = q("market", "MY").upper()
 
-  if path == "/debug/env":
-    debug = {}
-    tests = {
-        "SHEET_URLS": lambda: getattr(env, "SHEET_URLS", None),
-        "SHEET_LABELS": lambda: getattr(env, "SHEET_LABELS", None),
-        "GCP_SERVICE_ACCOUNT": lambda: getattr(env, "GCP_SERVICE_ACCOUNT", None),
-        "GCP_SERVICE_ACCOUNT_BQ": lambda: getattr(
-            env, "GCP_SERVICE_ACCOUNT_BQ", None
-        ),
-        "BIGQUERY_PROJECT_ID": lambda: getattr(
-            env, "BIGQUERY_PROJECT_ID", None
-        ),
-    }
-    for key, getter in tests.items():
-      try:
-        val = getter()
-        debug[key] = f"FOUND (len={len(str(val))})" if val else "NOT SET"
-      except Exception as e:
-        debug[key] = f"ERROR: {type(e).__name__}: {e}"
-    debug["os_SHEET_URLS"] = os.environ.get("SHEET_URLS", "NOT SET")
-    debug["env_type"] = str(type(env))
-    return _json(debug)
-
   if path == "/health":
     return _json({"status": "ok"})
 
@@ -145,14 +179,32 @@ async def _route(request, env):
   if path == "/api/monitoring/add":
     if method != "POST":
       return _json({"error": "Method not allowed"}, status=405)
+
+    # Hanya frontend sendiri dibenarkan menulis. Ini menyekat laman web lain
+    # (CSRF / penyalahgunaan dari browser), tetapi bukan pengesahan pengguna:
+    # klien bukan-browser boleh memalsukan header Origin.
+    raw_origin = request.headers.get("Origin")
+    origin = raw_origin.strip().rstrip("/") if isinstance(raw_origin, str) else ""
+    if origin not in _allowed_origins():
+      return _json({"error": "Origin tidak dibenarkan"}, status=403)
+
     try:
       body_text = await request.text()
       payload = json.loads(body_text) if body_text else {}
+    except ValueError:
+      return _json({"error": "JSON tidak sah"}, status=400, origin=origin)
+
+    problem = _validate_monitoring_payload(payload)
+    if problem:
+      return _json({"error": problem}, status=400, origin=origin)
+
+    try:
       bq = await _get_bq_service(env)
       inserted_row = await bq.insert_stock_monitoring(payload)
-      return _json({"success": True, "data": inserted_row})
-    except Exception as e:
-      return _json({"error": str(e)}, status=500)
+      return _json({"success": True, "data": inserted_row}, origin=origin)
+    except Exception:
+      print(traceback.format_exc())
+      return _json({"error": "Gagal menyimpan rekod."}, status=500, origin=origin)
 
   # ==============================================================================
   # SUBSECTOR ANALYSIS ENDPOINTS (BIGQUERY - SUPPORT MY & US)
@@ -162,24 +214,24 @@ async def _route(request, env):
       bq = await _get_bq_service(env)
       ranks = await bq.get_subsector_ranks(market=market)
       return _json(ranks or [], cache_seconds=300)
-    except Exception as e:
-      return _json({"error": str(e)}, status=500)
+    except Exception:
+      return _server_error()
 
   if path == "/api/subsector_heatmap":
     try:
       bq = await _get_bq_service(env)
       heatmap = await bq.get_subsector_heatmap(market=market)
       return _json(heatmap or [], cache_seconds=300)
-    except Exception as e:
-      return _json({"error": str(e)}, status=500)
+    except Exception:
+      return _server_error()
 
   if path == "/api/subsector_ohlc/bulk":
     try:
       bq = await _get_bq_service(env)
       bulk_ohlc = await bq.get_subsector_bulk_ohlc(market=market)
       return _json(bulk_ohlc or {}, cache_seconds=300)
-    except Exception as e:
-      return _json({"error": str(e)}, status=500)
+    except Exception:
+      return _server_error()
 
   if (
       path.startswith("/api/subsector_ohlc/")
@@ -222,8 +274,8 @@ async def _route(request, env):
           },
           cache_seconds=300,
       )
-    except Exception as e:
-      return _json({"error": str(e)}, status=500)
+    except Exception:
+      return _server_error()
 
   if path == "/api/subsector-stocks":
     try:
@@ -246,8 +298,8 @@ async def _route(request, env):
           ema_bullish=ema_bullish_param,
       )
       return _json({"stocks": stocks_data or []}, cache_seconds=60)
-    except Exception as e:
-      return _json({"error": str(e), "stocks": []}, status=500)
+    except Exception:
+      return _server_error({"stocks": []})
 
   # ==============================================================================
   # GOOGLE SHEETS & CHARTS ENDPOINTS
@@ -343,8 +395,8 @@ async def _route(request, env):
       bq = await _get_bq_service(env)
       data = await bq.get_monitoring_table_data()
       return _json(data or {"headers": [], "rows": []}, cache_seconds=10)
-    except Exception as e:
-      return _json({"error": str(e)}, status=500)
+    except Exception:
+      return _server_error()
 
   return _json({"error": "Not found"}, 404)
 
@@ -359,10 +411,4 @@ async def on_fetch(request, env):
     _load_env(env)
     return await _route(request, env)
   except Exception:
-    import traceback
-
-    return Response.new(
-        json.dumps({"error": traceback.format_exc()}),
-        status=500,
-        headers=_create_headers({"content-type": "application/json"}),
-    )
+    return _server_error()
