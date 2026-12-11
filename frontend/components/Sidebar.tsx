@@ -23,6 +23,14 @@ interface ExtendedSidebarParams extends SidebarParams {
   activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector";
 }
 
+type TabKey = NonNullable<ExtendedSidebarParams["activeTab"]>;
+const NAV_TABS: { key: TabKey; icon: string; label: string }[] = [
+  { key: "subsector", icon: "🇲🇾", label: "Bursa Subsector Analysis" },
+  { key: "us_subsector", icon: "🇺🇸", label: "US Subsector Analysis" },
+  { key: "sheets", icon: "📋", label: "Stock Tracker (MY & US)" },
+  { key: "monitoring", icon: "🎯", label: "Stock Monitoring" },
+];
+
 interface Props {
   params: ExtendedSidebarParams;
   onChange: (p: ExtendedSidebarParams) => void;
@@ -171,6 +179,11 @@ export function Sidebar({ params, onChange }: Props) {
   };
 
   const set = (patch: Partial<ExtendedSidebarParams>) => onChange({ ...params, ...patch });
+  // Telefon: tutup sidebar terapung selepas memilih tab supaya kandungan nampak
+  const selectTab = (tab: TabKey) => {
+    set({ activeTab: tab });
+    if (typeof window !== "undefined" && window.innerWidth < 768) setCollapsed(true);
+  };
   const setCfg = (patch: Partial<SidebarParams["chartConfig"]>) =>
     set({ chartConfig: { ...params.chartConfig, ...patch } });
 
@@ -189,18 +202,44 @@ export function Sidebar({ params, onChange }: Props) {
           onClick={() => setCollapsed(false)}
           className="p-1.5 rounded hover:bg-gray-200 dark:hover:bg-gray-800 text-gray-500 dark:text-gray-400 transition-colors"
           title="Expand sidebar"
+          aria-label="Expand sidebar"
+          aria-expanded={false}
         >
           ▶
         </button>
-        <span className="text-gray-300 dark:text-gray-600 text-xs rotate-90 mt-4 tracking-widest select-none">
-          NAV
-        </span>
+        <nav className="flex flex-col items-center gap-1.5 mt-2" aria-label="Main">
+          {NAV_TABS.map((tab) => (
+            <button
+              key={tab.key}
+              type="button"
+              onClick={() => selectTab(tab.key)}
+              title={tab.label}
+              aria-label={tab.label}
+              aria-current={activeTab === tab.key ? "page" : undefined}
+              className={`w-8 h-8 rounded-lg flex items-center justify-center text-sm transition-colors ${
+                activeTab === tab.key
+                  ? "bg-white dark:bg-gray-700 ring-1 ring-[#26A69A]/60 shadow-sm"
+                  : "opacity-60 hover:opacity-100 hover:bg-gray-200 dark:hover:bg-gray-800"
+              }`}
+            >
+              {tab.icon}
+            </button>
+          ))}
+        </nav>
       </aside>
     );
   }
 
   return (
-    <aside className="w-60 shrink-0 flex flex-col gap-4 overflow-y-auto py-4 px-3 bg-[#FAFAFA] dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 h-screen sticky top-0 [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-gray-700/60 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 dark:hover:[&::-webkit-scrollbar-thumb]:bg-gray-600">
+    <>
+    {/* Telefon: sidebar terapung di atas kandungan; ketik latar untuk tutup */}
+    <button
+      type="button"
+      aria-label="Collapse sidebar"
+      onClick={() => setCollapsed(true)}
+      className="md:hidden fixed inset-0 z-30 bg-black/50 backdrop-blur-[1px]"
+    />
+    <aside className="w-60 shrink-0 flex flex-col gap-4 overflow-y-auto py-4 px-3 bg-[#FAFAFA] dark:bg-gray-900 border-r border-gray-100 dark:border-gray-800 h-screen fixed inset-y-0 left-0 z-40 shadow-2xl md:shadow-none md:sticky md:top-0 md:z-auto [&::-webkit-scrollbar]:w-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-gray-300 dark:[&::-webkit-scrollbar-thumb]:bg-gray-700/60 [&::-webkit-scrollbar-thumb]:rounded-full hover:[&::-webkit-scrollbar-thumb]:bg-gray-400 dark:hover:[&::-webkit-scrollbar-thumb]:bg-gray-600">
       {/* Header */}
       <div className="flex items-center justify-between">
         {/* <span className="font-semibold text-gray-700 dark:text-gray-200 text-sm tracking-wide">
@@ -246,6 +285,8 @@ export function Sidebar({ params, onChange }: Props) {
           onClick={() => setCollapsed(true)}
           className="p-1 rounded hover:bg-gray-200 dark:hover:bg-gray-800 text-gray-400 dark:text-gray-500 transition-colors text-xs"
           title="Collapse sidebar"
+          aria-label="Collapse sidebar"
+          aria-expanded={true}
         >
           ◀
         </button>
@@ -254,7 +295,7 @@ export function Sidebar({ params, onChange }: Props) {
       {/* Main Tab Navigation */}
       <div className="flex flex-col gap-1 p-1 bg-gray-100 dark:bg-gray-800 rounded-lg">
         <button
-          onClick={() => set({ activeTab: "subsector" })}
+          onClick={() => selectTab("subsector")}
           className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
             activeTab === "subsector"
               ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
@@ -265,7 +306,7 @@ export function Sidebar({ params, onChange }: Props) {
         </button>
 
         <button
-          onClick={() => set({ activeTab: "us_subsector" })}
+          onClick={() => selectTab("us_subsector")}
           className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
             activeTab === "us_subsector"
               ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
@@ -276,7 +317,7 @@ export function Sidebar({ params, onChange }: Props) {
         </button>
 
         <button
-          onClick={() => set({ activeTab: "sheets" })}
+          onClick={() => selectTab("sheets")}
           className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
             activeTab === "sheets"
               ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
@@ -288,7 +329,7 @@ export function Sidebar({ params, onChange }: Props) {
 
         {/* Butang Baru: Stock Monitoring */}
         <button
-          onClick={() => set({ activeTab: "monitoring" })}
+          onClick={() => selectTab("monitoring")}
           className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
             activeTab === "monitoring"
               ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
@@ -911,5 +952,6 @@ export function Sidebar({ params, onChange }: Props) {
         <p>List: BigQuery & Google Sheets</p>
       </div>
     </aside>
+    </>
   );
 }

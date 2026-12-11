@@ -11,6 +11,8 @@ import { RankingTable } from "@/components/RankingTable";
 import { SubsectorHeatmap } from "@/components/SubsectorHeatmap";
 import { SubsectorChartGrid } from "@/components/SubsectorChartGrid";
 import { SubsectorStocksTable } from "@/components/SubsectorStocksTable";
+import { MarketSummary } from "@/components/MarketSummary";
+import { CollapsibleSection } from "@/components/ui/CollapsibleSection";
 
 import { api, MarketType } from "@/lib/api";
 import { useChartData } from "@/hooks/useChartData";
@@ -24,6 +26,17 @@ import type {
 export interface ExtendedSidebarParams extends SidebarParams {
   activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector";
 }
+
+// Seksyen papan pemuka. Keadaan buka/tutup diingat dalam localStorage.
+type SectionKey = "heatmap" | "ranking" | "stocks" | "charts" | "index";
+const SECTION_STORAGE_KEY = "nas.sections.v1";
+const DEFAULT_SECTIONS: Record<SectionKey, boolean> = {
+  heatmap: true, // ringan & paling berguna sebagai paparan pertama
+  ranking: false,
+  stocks: false,
+  charts: false,
+  index: false,
+};
 
 const DEFAULT_PARAMS: ExtendedSidebarParams = {
   activeTab: "subsector",
@@ -162,13 +175,36 @@ export default function Home() {
   const [ohlcBulkData, setOhlcBulkData] = useState<SubsectorBulkOHLC>({});
   const [loadingSubsector, setLoadingSubsector] = useState<boolean>(true);
   const [subsectorError, setSubsectorError] = useState<string | null>(null);
-  const [openIndexChart, setOpenIndexChart] = useState<boolean>(false);
 
-  // States untuk Hide/Unhide Section (Default: Tutup / False)
-  const [showHeatmap, setShowHeatmap] = useState<boolean>(false);
-  const [showRanking, setShowRanking] = useState<boolean>(false);
-  const [showStocksTable, setShowStocksTable] = useState<boolean>(false);
-  const [showChartGrid, setShowChartGrid] = useState<boolean>(false);
+  // Buka/Tutup seksyen (diingat antara lawatan)
+  const [sections, setSections] = useState<Record<SectionKey, boolean>>(DEFAULT_SECTIONS);
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(SECTION_STORAGE_KEY) || "null");
+      if (saved && typeof saved === "object") setSections({ ...DEFAULT_SECTIONS, ...saved });
+    } catch {
+      /* abaikan storan rosak */
+    }
+  }, []);
+  const setSection = (key: SectionKey, open: boolean) => {
+    setSections((prev) => {
+      const next = { ...prev, [key]: open };
+      try {
+        localStorage.setItem(SECTION_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        /* storan penuh / disekat */
+      }
+      return next;
+    });
+  };
+  const toggleSection = (key: SectionKey) => setSection(key, !sections[key]);
+  // Cip navigasi: buka seksyen dan skrol ke situ
+  const jumpToSection = (key: SectionKey) => {
+    setSection(key, true);
+    requestAnimationFrame(() =>
+      document.getElementById(`section-${key}`)?.scrollIntoView({ behavior: "smooth", block: "start" })
+    );
+  };
 
   // State & Ref untuk Scroll Position Memory
   const [scrollMode, setScrollMode] = useState<"hidden" | "up" | "down">("hidden");
@@ -246,6 +282,57 @@ export default function Home() {
     }
   };
 
+  const isUS = currentMarket === "US";
+  const sectionDefs: {
+    key: SectionKey;
+    title: string;
+    short: string;
+    subtitle: string;
+    dot: string;
+    render: () => React.ReactNode;
+  }[] = [
+    {
+      key: "heatmap",
+      title: isUS ? "Industry Heatmap" : "Peta Haba Subsektor",
+      short: isUS ? "Heatmap" : "Peta Haba",
+      subtitle: isUS ? "5-day return by industry, grouped by sector" : "Pulangan 5 hari mengikut subsektor, dikumpul ikut sektor",
+      dot: "bg-emerald-500",
+      render: () => <SubsectorHeatmap data={heatmapData} market={currentMarket} />,
+    },
+    {
+      key: "ranking",
+      title: isUS ? "Industry Ranking" : "Kedudukan Prestasi Subsektor",
+      short: isUS ? "Ranking" : "Kedudukan",
+      subtitle: isUS ? "Score, trend status and index chart" : "Skor, status trend dan carta indeks",
+      dot: "bg-blue-500",
+      render: () => <RankingTable data={ranksData} theme={params.theme} market={currentMarket} />,
+    },
+    {
+      key: "stocks",
+      title: isUS ? "Stocks by Industry" : "Senarai Saham Mengikut Subsektor",
+      short: isUS ? "Stocks" : "Saham",
+      subtitle: isUS ? "Filter, chart and add to monitoring" : "Tapis, lihat carta dan tambah ke pemantauan",
+      dot: "bg-amber-500",
+      render: () => <SubsectorStocksTable subsectors={ranksData} theme={params.theme} market={currentMarket} />,
+    },
+    {
+      key: "charts",
+      title: isUS ? "Industry Index Charts" : "Carta Indeks Subsektor",
+      short: isUS ? "Charts" : "Carta",
+      subtitle: isUS ? "Every industry index side by side" : "Semua indeks subsektor sebelah-menyebelah",
+      dot: "bg-indigo-500",
+      render: () => <SubsectorChartGrid ranks={ranksData} ohlcData={ohlcBulkData} theme={params.theme} />,
+    },
+    {
+      key: "index",
+      title: isUS ? "Major US Indices (NASDAQ, DOW, S&P 500)" : "Carta Indeks Utama Pasaran (FBMKLCI)",
+      short: isUS ? "Indices" : "Indeks",
+      subtitle: isUS ? "Benchmark context" : "Konteks penanda aras",
+      dot: "bg-teal-500",
+      render: () => <IndexChart market={currentMarket} theme={params.theme} />,
+    },
+  ];
+
   return (
     <div className="flex h-screen overflow-hidden bg-white dark:bg-gray-950 relative">
       <Sidebar params={params} onChange={setParams} />
@@ -262,7 +349,7 @@ export default function Home() {
           <div className="space-y-6 w-full">
             <header className="border-b border-gray-200 dark:border-gray-800 pb-4 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div>
-                <h1 className="text-2xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
+                <h1 className="text-xl sm:text-2xl font-bold text-gray-900 dark:text-gray-100 flex items-center gap-2">
                   <img
                     src={
                       currentMarket === "US"
@@ -389,220 +476,46 @@ export default function Home() {
               </div>
             ) : (
               <>
-                {/* 1. Heatmap Subsektor (Collapsible) */}
-                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-sm">
-                  <div
-                    onClick={() => setShowHeatmap(!showHeatmap)}
-                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-emerald-500"></span>
-                      <h2 className="text-base font-bold text-gray-800 dark:text-gray-200">
-                        {currentMarket === "US" ? "Heatmap Industry" : "Peta Haba Subsektor"}
-                      </h2>
-                    </div>
+                <MarketSummary market={currentMarket} ranks={ranksData} heatmap={heatmapData} />
+
+                {/* Cip navigasi pantas ke setiap seksyen */}
+                <nav
+                  aria-label={isUS ? "Sections" : "Seksyen"}
+                  className="sticky -top-4 sm:-top-6 z-20 -mx-4 sm:-mx-6 px-4 sm:px-6 py-2 bg-white/85 dark:bg-gray-950/85 backdrop-blur border-b border-gray-200/70 dark:border-gray-800/70 flex gap-2 overflow-x-auto [scrollbar-width:none]"
+                >
+                  {sectionDefs.map((sec) => (
                     <button
+                      key={sec.key}
                       type="button"
-                      className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-700 shadow-sm"
+                      onClick={() => jumpToSection(sec.key)}
+                      className={`shrink-0 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                        sections[sec.key]
+                          ? "border-gray-300 dark:border-gray-600 bg-gray-100 dark:bg-gray-800 text-gray-900 dark:text-gray-100"
+                          : "border-gray-200 dark:border-gray-800 text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+                      }`}
                     >
-                      <span>{currentMarket === "US" ? (showHeatmap ? "Close" : "Open") : (showHeatmap ? "Tutup" : "Buka")}</span>
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className={`h-4 w-4 transition-transform duration-200 ${
-                          showHeatmap ? "rotate-180" : ""
-                        }`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
+                      <span className={`h-1.5 w-1.5 rounded-full ${sec.dot}`} aria-hidden />
+                      {sec.short}
                     </button>
-                  </div>
+                  ))}
+                </nav>
 
-                  {showHeatmap && (
-                    <div className="p-4 border-t border-gray-200 dark:border-gray-800">
-                      <SubsectorHeatmap data={heatmapData} />
-                    </div>
-                  )}
-                </section>
-
-                {/* 2. Table & Carta Ranking Subsektor (Collapsible - Split View) */}
-                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-sm">
-                  <div
-                    onClick={() => setShowRanking(!showRanking)}
-                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"
+                {sectionDefs.map((sec) => (
+                  <CollapsibleSection
+                    key={sec.key}
+                    id={`section-${sec.key}`}
+                    title={sec.title}
+                    subtitle={sec.subtitle}
+                    dotClass={sec.dot}
+                    open={sections[sec.key]}
+                    onToggle={() => toggleSection(sec.key)}
+                    openLabel={isUS ? "Open" : "Buka"}
+                    closeLabel={isUS ? "Close" : "Tutup"}
+                    flush={sec.key === "index"}
                   >
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-blue-500"></span>
-                      <h2 className="text-base font-bold text-gray-800 dark:text-gray-200">
-                        {currentMarket === "US" ? "Ranking Industry" : "Kedudukan Prestasi Subsektor"}
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-700 shadow-sm"
-                    >
-                      <span>{currentMarket === "US" ? (showRanking ? "Close" : "Open") : (showRanking ? "Tutup" : "Buka")}</span>
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className={`h-4 w-4 transition-transform duration-200 ${
-                          showRanking ? "rotate-180" : ""
-                        }`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </button>
-                  </div>
-
-                  {showRanking && (
-                    <div className="p-4 border-t border-gray-200 dark:border-gray-800">
-                      <RankingTable data={ranksData} theme={params.theme} market={currentMarket} />
-                    </div>
-                  )}
-                </section>
-
-                {/* 3. Table Saham Mengikut Subsektor (Collapsible - Split View) */}
-                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-sm">
-                  <div
-                    onClick={() => setShowStocksTable(!showStocksTable)}
-                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-amber-500"></span>
-                      <h2 className="text-base font-bold text-gray-800 dark:text-gray-200">
-                        {currentMarket === "US"
-                          ? "List Stock Based On Industry"
-                          : "Senarai Saham Mengikut Subsektor"}
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-700 shadow-sm"
-                    >
-                      <span>{currentMarket === "US" ? (showStocksTable ? "Close" : "Open") : (showStocksTable ? "Tutup" : "Buka")}</span>
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className={`h-4 w-4 transition-transform duration-200 ${
-                          showStocksTable ? "rotate-180" : ""
-                        }`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </button>
-                  </div>
-
-                  {showStocksTable && (
-                    <div className="p-4 border-t border-gray-200 dark:border-gray-800">
-                      <SubsectorStocksTable
-                        subsectors={ranksData}
-                        theme={params.theme}
-                        market={currentMarket}
-                      />
-                    </div>
-                  )}
-                </section>
-
-                {/* 4. Grid Carta Subsektor (Collapsible - Default: Tutup) */}
-                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-sm w-full">
-                  <div
-                    onClick={() => setShowChartGrid(!showChartGrid)}
-                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"
-                  >
-                    <div className="flex items-center gap-2">
-                      <span className="h-2.5 w-2.5 rounded-full bg-indigo-500"></span>
-                      <h2 className="text-base font-bold text-gray-800 dark:text-gray-200">
-                        {currentMarket === "US"
-                          ? "Index Chart US Industry"
-                          : "Carta Indeks Subsektor"}
-                      </h2>
-                    </div>
-                    <button
-                      type="button"
-                      className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-700 shadow-sm"
-                    >
-                      <span>{currentMarket === "US" ? (showChartGrid ? "Close" : "Open") : (showChartGrid ? "Tutup" : "Buka")}</span>
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className={`h-4 w-4 transition-transform duration-200 ${
-                          showChartGrid ? "rotate-180" : ""
-                        }`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M19 9l-7 7-7-7" />
-                      </svg>
-                    </button>
-                  </div>
-
-                  {showChartGrid && (
-                    <div className="p-4 border-t border-gray-200 dark:border-gray-800">
-                      <SubsectorChartGrid
-                        ranks={ranksData}
-                        ohlcData={ohlcBulkData}
-                        theme={params.theme}
-                      />
-                    </div>
-                  )}
-                </section>
-
-                {/* 5. Carta Indeks Bursa / US (Collapsible - Default: Tutup) */}
-                <section className="bg-gray-50 dark:bg-gray-900 rounded-xl border border-gray-200 dark:border-gray-800 overflow-hidden shadow-xs w-full">
-                  <div
-                    onClick={() => setOpenIndexChart((prev) => !prev)}
-                    className="flex items-center justify-between px-4 py-3.5 cursor-pointer select-none hover:bg-gray-100 dark:hover:bg-gray-800/60 transition-colors"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                      <span className="font-bold text-sm text-gray-900 dark:text-gray-100">
-                        {currentMarket === "US"
-                          ? "Carta Indeks Utama US (NASDAQ, DOW, S&P 500)"
-                          : "Carta Indeks Utama Pasaran (FBMKLCI)"}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-1 text-xs text-gray-600 dark:text-gray-400 bg-white dark:bg-gray-800 px-2.5 py-1 rounded-md border border-gray-200 dark:border-gray-700 shadow-sm">
-                      <span>
-                        {currentMarket === "US"
-                          ? openIndexChart
-                            ? "Close"
-                            : "Open"
-                          : openIndexChart
-                          ? "Tutup"
-                          : "Buka"}
-                      </span>
-                      <svg
-                        xmlns="http://www.w3.org/2000/svg"
-                        className={`h-4 w-4 transition-transform duration-200 ${
-                          openIndexChart ? "rotate-180" : ""
-                        }`}
-                        fill="none"
-                        viewBox="0 0 24 24"
-                        stroke="currentColor"
-                      >
-                        <path
-                          strokeLinecap="round"
-                          strokeLinejoin="round"
-                          strokeWidth={2}
-                          d="M19 9l-7 7-7-7"
-                        />
-                      </svg>
-                    </div>
-                  </div>
-
-                  {openIndexChart && (
-                    <div className="border-t border-gray-200 dark:border-gray-800">
-                      <IndexChart market={currentMarket} theme={params.theme} />
-                    </div>
-                  )}
-                </section>
+                    {sec.render()}
+                  </CollapsibleSection>
+                ))}
               </>
             )}
           </div>

@@ -424,23 +424,36 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
                             #{item.rank}
                           </span>
                         </td>
-                        <td className="py-2.5 px-3 font-medium text-gray-900 dark:text-gray-100">
+                        <td className="py-2.5 px-3 font-medium text-gray-900 dark:text-gray-100 whitespace-normal min-w-[130px] leading-snug">
                           {isSelected && (
                             <span className="text-blue-500 mr-1">▶</span>
                           )}
                           {item.subsector_name}
                         </td>
-                        <td className="py-2.5 px-3 text-center">
-                          <span
-                            className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
-                              item.status === "Bullish"
-                                ? "bg-emerald-500/10 text-emerald-600 border border-emerald-500/30"
-                                : item.status === "Bearish"
-                                ? "bg-rose-500/10 text-rose-600 border border-rose-500/30"
-                                : "bg-gray-500/10 text-gray-400"
-                            }`}
-                          >
-                            {item.status || "-"}
+                        <td className="py-2 px-2 max-w-[170px]" title={item.status || ""}>
+                          {/* Status panjang (cth "SUPER BULLISH (...) | MACD ...") dipecah jadi
+                              cip yang dibalut, supaya lajur skor & pulangan kekal kelihatan */}
+                          <span className="flex flex-wrap gap-1">
+                            {(item.status || "-")
+                              .split("|")
+                              .map((part) => part.trim())
+                              .filter(Boolean)
+                              .map((part) => {
+                                const up = part.toUpperCase();
+                                const tone = up.includes("BEAR")
+                                  ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/30"
+                                  : up.includes("BULL")
+                                  ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                                  : "bg-gray-500/10 text-gray-500 dark:text-gray-400 border-gray-500/20";
+                                return (
+                                  <span
+                                    key={part}
+                                    className={`max-w-full truncate px-1.5 py-0.5 rounded border text-[10px] font-semibold ${tone}`}
+                                  >
+                                    {part}
+                                  </span>
+                                );
+                              })}
                           </span>
                         </td>
                         <td className="py-2.5 px-3 text-right font-mono font-bold text-gray-800 dark:text-gray-200">

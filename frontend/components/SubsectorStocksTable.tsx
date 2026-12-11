@@ -515,6 +515,17 @@ export function SubsectorStocksTable({
   }, [sortedStocks, gridPage]);
 
   const [monitorStatus, setMonitorStatus] = useState<Record<string, "idle" | "loading" | "success">>({});
+  // Maklum balas yang kelihatan untuk tambah ke pemantauan (dulu ralat senyap)
+  const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+  const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const showToast = (kind: "ok" | "err", text: string) => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+    setToast({ kind, text });
+    toastTimer.current = setTimeout(() => setToast(null), kind === "ok" ? 2500 : 4500);
+  };
+  useEffect(() => () => {
+    if (toastTimer.current) clearTimeout(toastTimer.current);
+  }, []);
 
   const handleAddToMonitoring = async (item: any) => {
     const code = item.Code;
@@ -535,6 +546,12 @@ export function SubsectorStocksTable({
       });
 
       setMonitorStatus((prev) => ({ ...prev, [code]: "success" }));
+      showToast(
+        "ok",
+        market === "US"
+          ? `${item.Name || code} added to Stock Monitoring`
+          : `${item.Name || code} ditambah ke Stock Monitoring`
+      );
 
       setTimeout(() => {
         setMonitorStatus((prev) => ({ ...prev, [code]: "idle" }));
@@ -542,6 +559,13 @@ export function SubsectorStocksTable({
     } catch (err) {
       console.error("Gagal menambah ke database:", err);
       setMonitorStatus((prev) => ({ ...prev, [code]: "idle" }));
+      const reason = err instanceof Error && err.message ? ` (${err.message})` : "";
+      showToast(
+        "err",
+        market === "US"
+          ? `Could not add ${item.Name || code}${reason}`
+          : `Gagal menambah ${item.Name || code}${reason}`
+      );
     }
   };
 
@@ -1280,6 +1304,19 @@ export function SubsectorStocksTable({
               </div>
             )}
           </div>
+        </div>
+      )}
+      {toast && (
+        <div
+          role={toast.kind === "err" ? "alert" : "status"}
+          className={`toast-in fixed bottom-6 left-1/2 -translate-x-1/2 z-50 max-w-[90vw] flex items-center gap-2 rounded-lg px-4 py-2.5 text-sm font-medium shadow-xl border ${
+            toast.kind === "ok"
+              ? "bg-emerald-600 text-white border-emerald-500"
+              : "bg-rose-600 text-white border-rose-500"
+          }`}
+        >
+          <span aria-hidden>{toast.kind === "ok" ? "✓" : "!"}</span>
+          <span className="truncate">{toast.text}</span>
         </div>
       )}
     </div>
