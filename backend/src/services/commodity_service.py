@@ -1,7 +1,7 @@
 """Data komoditi: anggaran harga CPO dalam RM dan berita sawit (Google News RSS)."""
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
-from urllib.parse import quote_plus
+from urllib.parse import parse_qs, quote_plus, urlparse
 
 from src.services import yahoo_service
 
@@ -17,6 +17,16 @@ NEWS_TOPICS = {
     "export": 'palm oil exports ITS OR AmSpec OR "cargo surveyor"',
     "indonesia": 'Indonesia palm oil export levy OR biodiesel OR B40 OR B50',
     "plantation": 'Bursa plantation stocks palm oil',
+}
+
+
+# Bing tidak menyokong OR/kurungan dengan baik: guna frasa ringkas
+BING_TOPICS = {
+    "palm": "palm oil futures Malaysia",
+    "mpob": "MPOB palm oil stocks",
+    "export": "Malaysia palm oil exports",
+    "indonesia": "Indonesia palm oil export",
+    "plantation": "Malaysia plantation stocks palm oil",
 }
 
 
@@ -69,33 +79,37 @@ async def cpo_myr_bars(interval: str = "1d", period: str = "2y") -> list[dict]:
     return out
 
 
-async def fetch_news(topic: str, limit: int = 20) -> list[dict]:
+async def _get_text(url: str) -> str:
     from js import fetch, Headers  # type: ignore[import]
 
-    query = NEWS_TOPICS.get(topic, NEWS_TOPICS["palm"])
-    url = (
-        "https://news.google.com/rss/search?q="
-        + quote_plus(query + " when:30d")
-        + "&hl=en-MY&gl=MY&ceid=MY:en"
-    )
     headers = Headers.new({
         "User-Agent": "Mozilla/5.0 (compatible; StockScreener/1.0)",
         "Accept": "application/rss+xml, application/xml, text/xml",
     }.items())
     resp = await fetch(url, method="GET", headers=headers)
     if not resp.ok:
-        raise Exception(f"Google News HTTP {resp.status}")
-    text = await resp.text()
+        raise Exception(f"HTTP {resp.status} dari {urlparse(url).netloc}")
+    return await resp.text()
 
+
+def _parse_rss(text: str) -> list[dict]:
     root = ET.fromstring(text)
     items: list[dict] = []
     for it in root.iter("item"):
         title = (it.findtext("title") or "").strip()
         link = (it.findtext("link") or "").strip()
+        # Pautan Bing melalui apiclick: ambil URL asal
+        if "bing.com/news/apiclick" in link:
+            real = parse_qs(urlparse(link).query).get("url", [""])[0]
+            if real:
+                link = real
         if not title or not link.startswith("http"):
             continue
-        src_el = it.find("source")
-        source = (src_el.text or "").strip() if src_el is not None else ""
+        source = ""
+        for child in it:
+            if child.tag == "source" or child.tag.endswith("}Source"):
+                source = (child.text or "").strip()
+                break
         # Google News letak " - Sumber" di hujung tajuk
         if source and title.endswith(" - " + source):
             title = title[: -len(" - " + source)]
@@ -107,6 +121,41 @@ async def fetch_news(topic: str, limit: int = 20) -> list[dict]:
             except Exception:
                 published = None
         items.append({"title": title, "link": link, "source": source, "published": published})
+    return items
 
-    items.sort(key=lambda x: x["published"] or 0, reverse=True)
-    return items[:limit]
+
+async def fetch_news(topic: str, limit: int = 20) -> list[dict]:
+    query = NEWS_TOPICS.get(topic, NEWS_TOPICS["palm"])
+    google = (
+        "https://news.google.com/rss/search?q="
+        + quote_plus(query + " when:30d")
+        + "&hl=en-MY&gl=MY&ceid=MY:en"
+    )
+    # Google News kadang-kadang menyekat IP Cloudflare: guna Bing News RSS sebagai sandaran
+    bing = (
+        "https://www.bing.com/news/search?q="
+        + quote_plus(BING_TOPICS.get(topic, BING_TOPICS["palm"]))
+        + "&format=rss&setlang=en-MY&cc=MY"
+    )
+    items: list[dict] = []
+    last_err: Exception | None = None
+    for url in (google, bing):
+        try:
+            items = _parse_rss(await _get_text(url))
+            if items:
+                break
+        except Exception as e:
+            last_err = e
+    if not items and last_err:
+        raise last_err
+
+    # Buang tajuk berulang (berita sama dari beberapa sumber)
+    seen: set[str] = set()
+    unique = []
+    for it in sorted(items, key=lambda x: x["published"] or 0, reverse=True):
+        key = it["title"].lower()[:80]
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(it)
+    return unique[:limit]
