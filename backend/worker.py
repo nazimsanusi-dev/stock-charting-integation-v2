@@ -421,6 +421,42 @@ async def _route(request, env):
         cache_seconds=60,
     )
 
+  # ==============================================================================
+  # KOMODITI: anggaran CPO (RM/tan) & berita sawit
+  # ==============================================================================
+  if path == "/api/commodity/cpo":
+    from src.services import indicators as ind
+    from src.services import commodity_service
+
+    interval = q("interval", "1d")
+    try:
+      bars = await commodity_service.cpo_myr_bars(interval, "2y")
+    except Exception:
+      return _upstream_error("Gagal mengambil data harga CPO.")
+    if not bars:
+      return _json({"error": "Tiada data CPO"}, 404)
+    return _json(
+        {
+            "ticker": "CPO (RM/tan, anggaran)",
+            "ohlcv": bars,
+            "indicators": ind.calculate_all(bars, [5, 10, 20, 50, 100, 200]),
+            "source": "CME CPO=F (USD/tan) x USD/MYR, Yahoo Finance",
+        },
+        cache_seconds=600,
+    )
+
+  if path == "/api/commodity/news":
+    from src.services import commodity_service
+
+    topic = q("topic", "palm")
+    if topic not in commodity_service.NEWS_TOPICS:
+      return _json({"error": "topic tidak sah"}, 400)
+    try:
+      items = await commodity_service.fetch_news(topic)
+    except Exception:
+      return _upstream_error("Gagal mengambil berita.")
+    return _json({"topic": topic, "items": items}, cache_seconds=900)
+
   if path == "/api/monitoring/table":
     try:
       bq = await _get_bq_service(env)

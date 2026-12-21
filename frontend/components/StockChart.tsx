@@ -41,6 +41,52 @@ function formatLwcTime(time: any): string {
   return String(time);
 }
 
+function toEpochSeconds(time: any): number | null {
+  if (typeof time === "number") return time > 1e11 ? Math.floor(time / 1000) : time;
+  if (typeof time === "string" && /^\d{10,13}$/.test(time)) {
+    const n = Number(time);
+    return n > 1e11 ? Math.floor(n / 1000) : n;
+  }
+  return null;
+}
+
+// Bar intraday (1m–4h) jika jarak median antara bar kurang dari 20 jam
+function isIntradayBars(bars: { time: any }[] | undefined): boolean {
+  if (!bars || bars.length < 3) return false;
+  const diffs: number[] = [];
+  for (let i = 1; i < Math.min(bars.length, 60); i++) {
+    const a = toEpochSeconds(bars[i - 1].time);
+    const b = toEpochSeconds(bars[i].time);
+    if (a !== null && b !== null) diffs.push(b - a);
+  }
+  if (!diffs.length) return false;
+  diffs.sort((x, y) => x - y);
+  return diffs[Math.floor(diffs.length / 2)] < 20 * 3600;
+}
+
+// lightweight-charts papar masa dalam UTC; anjakkan ke zon waktu pengguna
+function toLocalLwcTimestamp(time: any): number {
+  const sec = toEpochSeconds(time) ?? Math.floor(new Date(time).getTime() / 1000);
+  return sec - new Date(sec * 1000).getTimezoneOffset() * 60;
+}
+
+function pad2(n: number) {
+  return String(n).padStart(2, "0");
+}
+
+// Untuk masa yang telah dianjak (dari lightweight-charts): baca medan UTC
+function formatShiftedDateTime(sec: number): string {
+  const d = new Date(sec * 1000);
+  return `${pad2(d.getUTCDate())}/${pad2(d.getUTCMonth() + 1)}/${d.getUTCFullYear()} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
+}
+
+// Untuk masa mentah dari API: baca medan tempatan
+function formatLocalDateTime(time: any): string {
+  const sec = toEpochSeconds(time);
+  const d = sec !== null ? new Date(sec * 1000) : new Date(time);
+  return `${pad2(d.getDate())}/${pad2(d.getMonth() + 1)}/${d.getFullYear()} ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+}
+
 function formatVolume(val: number | null | undefined): string {
   if (val === null || val === undefined) return "-";
   if (val >= 1e6) return `${(val / 1e6).toFixed(2)}M`;
@@ -157,6 +203,9 @@ export const StockChart = memo(function StockChart({
   const [hoveredHandle, setHoveredHandle] = useState<DragHandleTarget | null>(null);
   const [hoverData, setHoverData] = useState<HoverBarData | null>(null);
 
+  const intraday = useMemo(() => isIntradayBars(data?.ohlcv), [data]);
+  const toLwcTime = (t: any): any => (intraday ? toLocalLwcTimestamp(t) : formatLwcTime(t));
+
   const C = COLOR_PALETTES[theme] || COLOR_PALETTES.dark;
   const drawingsRef = useRef<DrawingItem[]>(drawings);
   drawingsRef.current = drawings;
@@ -171,7 +220,7 @@ export const StockChart = memo(function StockChart({
     const close = Number(last.close);
     const change = open !== 0 ? ((close - open) / open) * 100 : 0;
     return {
-      time: formatDisplayDate(last.time),
+      time: intraday ? formatLocalDateTime(last.time) : formatDisplayDate(last.time),
       open,
       high: Number(last.high),
       low: Number(last.low),
@@ -440,11 +489,11 @@ export const StockChart = memo(function StockChart({
         });
         mainSeriesRef.current = candle;
 
-        const times = data.ohlcv.map((b) => formatLwcTime(b.time));
+        const times = data.ohlcv.map((b) => toLwcTime(b.time));
 
         candle.setData(
           data.ohlcv.map((b) => ({
-            time: formatLwcTime(b.time) as any,
+            time: toLwcTime(b.time) as any,
             open: Number(b.open),
             high: Number(b.high),
             low: Number(b.low),
@@ -465,7 +514,7 @@ export const StockChart = memo(function StockChart({
           });
           volSeries.setData(
             data.ohlcv.map((b) => ({
-              time: formatLwcTime(b.time) as any,
+              time: toLwcTime(b.time) as any,
               value: Number(b.volume || 0),
               color: Number(b.close) >= Number(b.open) ? `${C.up}66` : `${C.down}66`,
             }))
@@ -630,7 +679,7 @@ export const StockChart = memo(function StockChart({
             const volume = volData?.value !== undefined ? Number(volData.value) : null;
 
             setHoverData({
-              time: formatDisplayDate(param.time),
+              time: intraday && typeof param.time === "number" ? formatShiftedDateTime(param.time) : formatDisplayDate(param.time),
               open,
               high,
               low,
@@ -707,7 +756,7 @@ export const StockChart = memo(function StockChart({
 
     const bars = data.ohlcv;
     const barIdx = Math.min(Math.max(0, Math.floor(logical)), bars.length - 1);
-    const timeStr = formatLwcTime(bars[barIdx]?.time);
+    const timeStr = toLwcTime(bars[barIdx]?.time);
 
     return { x, y, price: Number(price.toFixed(3)), timeStr, barIdx };
   };
@@ -814,7 +863,7 @@ export const StockChart = memo(function StockChart({
           entryPrice: entryP,
           tpPrice: Number((entryP * 1.06).toFixed(3)),
           slPrice: Number((entryP * 0.98).toFixed(3)),
-          endTime: formatLwcTime(futureBar?.time ?? coord.timeStr),
+          endTime: (futureBar ? toLwcTime(futureBar.time) : coord.timeStr),
         },
       ]);
       setActiveTool("none");
@@ -846,7 +895,7 @@ export const StockChart = memo(function StockChart({
             }
             if (d.type === "range" && draggingHandle.type === "range") {
               if (draggingHandle.handle === "p1") {
-                const endIdx = data.ohlcv.findIndex((b) => formatLwcTime(b.time) === d.endTime);
+                const endIdx = data.ohlcv.findIndex((b) => toLwcTime(b.time) === d.endTime);
                 return {
                   ...d,
                   startTime: coord.timeStr,
@@ -855,7 +904,7 @@ export const StockChart = memo(function StockChart({
                 };
               }
               if (draggingHandle.handle === "p2") {
-                const startIdx = data.ohlcv.findIndex((b) => formatLwcTime(b.time) === d.startTime);
+                const startIdx = data.ohlcv.findIndex((b) => toLwcTime(b.time) === d.startTime);
                 return {
                   ...d,
                   endTime: coord.timeStr,

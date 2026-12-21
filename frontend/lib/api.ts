@@ -12,6 +12,20 @@ import type {
 
 export type MarketType = "MY" | "US";
 
+export type NewsTopic = "palm" | "mpob" | "export" | "indonesia" | "plantation";
+
+export interface NewsItem {
+  title: string;
+  link: string;
+  source: string;
+  published: number | null;
+}
+
+export interface CommodityChartData extends ChartData {
+  source?: string;
+  ohlcv: (ChartData["ohlcv"][number] & { usd?: number; usdmyr?: number })[];
+}
+
 // Sanitasi asas URL backend (buang trailing slash)
 const API_BASE_URL = (
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000"
@@ -160,8 +174,8 @@ export const api = {
     interval: string = "1d",
     emaPeriods: number[] = [5, 10, 20, 50, 100, 200]
   ): Promise<ChartData> {
-    // Benarkan huruf, nombor, titik, sengkang dan simbol '^' untuk indeks
-    const cleanTicker = sanitizeInput(ticker).replace(/[^A-Za-z0-9._\-^]/g, "");
+    // Benarkan huruf, nombor, titik, sengkang, ^ (indeks) dan = (forex/futures)
+    const cleanTicker = sanitizeInput(ticker).replace(/[^A-Za-z0-9._\-^=]/g, "");
     const cleanPeriod = sanitizeInput(period) || "1y";
     const cleanInterval = sanitizeInput(interval) || "1d";
     const cleanEmas = emaPeriods
@@ -176,6 +190,18 @@ export const api = {
     });
 
     return apiFetch<ChartData>(`/api/chart?${query.toString()}`);
+  },
+
+  // GET /api/commodity/cpo?interval=1d|1wk  (anggaran CPO RM/tan)
+  async commodityCpo(interval: "1d" | "1wk" = "1d"): Promise<CommodityChartData> {
+    const query = new URLSearchParams({ interval: interval === "1wk" ? "1wk" : "1d" });
+    return apiFetch<CommodityChartData>(`/api/commodity/cpo?${query.toString()}`);
+  },
+
+  // GET /api/commodity/news?topic=...
+  async commodityNews(topic: NewsTopic = "palm"): Promise<{ topic: string; items: NewsItem[] }> {
+    const query = new URLSearchParams({ topic });
+    return apiFetch<{ topic: string; items: NewsItem[] }>(`/api/commodity/news?${query.toString()}`);
   },
 
   // GET /api/table?sheet_url=...&worksheet=...

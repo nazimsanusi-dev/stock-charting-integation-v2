@@ -5,6 +5,7 @@ import { api, MarketType } from "@/lib/api";
 import { useChartData } from "@/hooks/useChartData";
 import type { SubsectorRank, SubsectorStockItem, ChartData } from "@/lib/types";
 import dynamic from "next/dynamic";
+import { TIMEFRAMES, DEFAULT_TIMEFRAME, periodForTimeframe, timeframeLabel, type Timeframe } from "@/lib/timeframes";
 
 const StockChart = dynamic(
   () => import("@/components/StockChart").then((mod) => mod.StockChart),
@@ -128,7 +129,7 @@ function SingleStockGridCard({
   currencySymbol: string;
   onAddToMonitoring: (item: any) => void;
   monitorStatus: string;
-  interval: "1d" | "1wk" | "1mo";
+  interval: Timeframe;
   isCombineTf: boolean;
 }) {
   const [chartData, setChartData] = useState<ChartData | null>(null);
@@ -153,7 +154,7 @@ function SingleStockGridCard({
     setLoading(true);
     setError(null);
 
-    const chartPeriod = interval === "1mo" ? "5y" : "2y";
+    const chartPeriod = periodForTimeframe(interval);
 
     if (isCombineTf) {
       // Ambil kedua-dua data Daily dan Weekly serentak
@@ -344,8 +345,10 @@ export function SubsectorStocksTable({
   const [isEmaBullish, setIsEmaBullish] = useState<boolean>(false);
   
   // Timeframe & Combine State (Default: 2y & 1d)
-  const [interval, setInterval] = useState<"1d" | "1wk" | "1mo">("1d");
+  const [interval, setInterval] = useState<Timeframe>(DEFAULT_TIMEFRAME);
   const [isCombineTf, setIsCombineTf] = useState<boolean>(false);
+  // Senarai dikecilkan: jadual jadi paparan kompak (Nama, Harga, %) dan carta jadi lebih lebar
+  const [listCollapsed, setListCollapsed] = useState<boolean>(false);
 
   const [stocks, setStocks] = useState<SubsectorStockItem[]>([]);
   // Pasaran yang memuatkan `stocks`. Sejurus selepas tukar pasaran, senarai lama
@@ -446,7 +449,7 @@ export function SubsectorStocksTable({
     : null;
 
   // Kira Tempoh Bersesuaian Berdasarkan Interval
-  const chartPeriod = interval === "1mo" ? "5y" : "2y";
+  const chartPeriod = periodForTimeframe(interval);
 
   // Carta Utama (Default 2y, mengikut timeframe aktif)
   const chart = useChartData(
@@ -650,29 +653,28 @@ export function SubsectorStocksTable({
 
           {/* ⭐ Timeframe & Combine Controls */}
           <div className="inline-flex items-center rounded-lg bg-white dark:bg-gray-900 p-0.5 border border-gray-300 dark:border-gray-700 shadow-sm">
-            {(
-              [
-                { label: "1D", val: "1d" },
-                { label: "1W", val: "1wk" },
-                { label: "1M", val: "1mo" },
-              ] as const
-            ).map((tf) => (
-              <button
-                key={tf.val}
-                type="button"
-                onClick={() => {
-                  setIsCombineTf(false);
-                  setInterval(tf.val);
-                }}
-                className={`px-2.5 py-1 text-xs font-semibold rounded-md transition-colors ${
-                  !isCombineTf && interval === tf.val
-                    ? "bg-[#26A69A] text-white shadow-sm"
-                    : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white"
-                }`}
-              >
-                {tf.label}
-              </button>
-            ))}
+            <label className="sr-only" htmlFor="tf-select">Timeframe</label>
+            <select
+              id="tf-select"
+              value={isCombineTf ? "" : interval}
+              onChange={(e) => {
+                setIsCombineTf(false);
+                setInterval(e.target.value as Timeframe);
+              }}
+              title="Pilih timeframe carta"
+              className={`text-xs font-semibold rounded-md pl-2 pr-1 py-1 cursor-pointer focus:outline-none focus:ring-1 focus:ring-[#26A69A] ${
+                !isCombineTf
+                  ? "bg-[#26A69A] text-white"
+                  : "bg-transparent text-gray-600 dark:text-gray-400"
+              }`}
+            >
+              {isCombineTf && <option value="">TF</option>}
+              {TIMEFRAMES.map((tf) => (
+                <option key={tf.val} value={tf.val} className="bg-white dark:bg-gray-900 text-gray-800 dark:text-gray-100">
+                  {tf.label} · {tf.name}
+                </option>
+              ))}
+            </select>
 
             <div className="w-[1px] h-3.5 bg-gray-300 dark:bg-gray-700 mx-1" />
 
@@ -850,7 +852,7 @@ export function SubsectorStocksTable({
         ═════════════════════════════════════════════════════════════ */
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
           {/* Bahagian Kiri: Jadual Saham */}
-          <div className="xl:col-span-6 flex flex-col space-y-2">
+          <div className={`${listCollapsed ? "xl:col-span-3" : "xl:col-span-6"} flex flex-col space-y-2 transition-all`}>
             {loading ? (
               <div className="py-24 text-center text-xs text-gray-400 border border-gray-200 dark:border-gray-800 rounded-xl bg-white dark:bg-gray-900/30">
                 <div className="relative flex items-center justify-center w-6 h-6">
@@ -875,6 +877,61 @@ export function SubsectorStocksTable({
               </div>
             ) : (
               <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/40 shadow-sm">
+                {listCollapsed ? (
+                  <table className="w-full text-left text-xs whitespace-nowrap border-collapse table-fixed">
+                    <thead className="bg-gray-100 dark:bg-gray-800/80 text-gray-600 dark:text-gray-400 uppercase tracking-wider font-semibold border-b border-gray-200 dark:border-gray-800 select-none">
+                      <tr>
+                        <th onClick={() => handleSort("Name")} className="py-2.5 px-3 cursor-pointer hover:text-amber-500">
+                          {market === "US" ? "Name" : "Nama"} <SortIcon field="Name" currentField={sortField} direction={sortDirection} />
+                        </th>
+                        <th onClick={() => handleSort("Price")} className="py-2.5 px-2 text-right cursor-pointer hover:text-amber-500 w-[72px]">
+                          {market === "US" ? "Price" : "Harga"}
+                        </th>
+                        <th onClick={() => handleSort("Change_Percent")} className="py-2.5 px-3 text-right cursor-pointer hover:text-amber-500 w-[84px]">
+                          % <SortIcon field="Change_Percent" currentField={sortField} direction={sortDirection} />
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-gray-200 dark:divide-gray-800/60">
+                      {paginatedStocks.map((item: any, idx: number) => {
+                        const changePct =
+                          typeof item.Change_Percent === "number"
+                            ? item.Change_Percent
+                            : parseFloat(String(item.Change_Percent || "").replace(/[+%\s]/g, ""));
+                        const isSelected = selectedStock?.Code === item.Code;
+                        return (
+                          <tr
+                            key={idx}
+                            onClick={() => setSelectedStock(item)}
+                            title={`${item.Name} (${item.Code})`}
+                            className={`cursor-pointer transition-colors ${
+                              isSelected
+                                ? "bg-amber-500/15 dark:bg-amber-500/20 font-semibold"
+                                : "hover:bg-gray-100/70 dark:hover:bg-gray-800/50"
+                            }`}
+                          >
+                            <td className="py-2 px-3 truncate text-gray-800 dark:text-gray-200">
+                              {isSelected && <span className="text-amber-500 mr-1">▶</span>}
+                              {item.Name}
+                            </td>
+                            <td className="py-2 px-2 text-right font-mono font-semibold text-gray-900 dark:text-gray-100">
+                              {item.Price !== null && item.Price !== undefined && !isNaN(Number(item.Price))
+                                ? Number(item.Price).toFixed(2)
+                                : "-"}
+                            </td>
+                            <td
+                              className={`py-2 px-3 text-right font-mono font-bold ${
+                                changePct > 0 ? "text-emerald-500" : changePct < 0 ? "text-rose-500" : "text-gray-400"
+                              }`}
+                            >
+                              {!isNaN(changePct) ? `${changePct > 0 ? "+" : ""}${changePct.toFixed(2)}%` : "-"}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                ) : (
                 <div className="overflow-x-auto [&::-webkit-scrollbar]:h-1.5 [&::-webkit-scrollbar-track]:bg-transparent [&::-webkit-scrollbar-thumb]:bg-slate-300 dark:[&::-webkit-scrollbar-thumb]:bg-slate-700 [&::-webkit-scrollbar-thumb]:rounded-full">
                   <table className="w-full text-left text-xs whitespace-nowrap border-collapse">
                     <thead className="bg-gray-100 dark:bg-gray-800/80 text-gray-600 dark:text-gray-400 uppercase tracking-wider font-semibold border-b border-gray-200 dark:border-gray-800 select-none">
@@ -1133,11 +1190,12 @@ export function SubsectorStocksTable({
                     </tbody>
                   </table>
                 </div>
+                )}
 
                 {/* Pagination Jadual */}
                 {stocks.length > pageSize && (
                   <div className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-900/90 border-t border-gray-200 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400">
-                    <div>
+                    <div className={listCollapsed ? "hidden 2xl:block" : ""}>
                       {startIndex + 1}–{Math.min(startIndex + pageSize, stocks.length)} {market === "US" ? "of" : "dari"} {stocks.length} {market === "US" ? "stocks" : "saham"}
                     </div>
                     <div className="flex items-center gap-1.5">
@@ -1168,17 +1226,32 @@ export function SubsectorStocksTable({
           </div>
 
           {/* Bahagian Kanan: Carta Saham Pilihan (Split View) */}
-          <div className="xl:col-span-6 flex flex-col bg-white dark:bg-[#121722] border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm min-h-[560px] xl:min-h-[620px]">
+          <div className={`${listCollapsed ? "xl:col-span-9" : "xl:col-span-6"} flex flex-col bg-white dark:bg-[#121722] border border-gray-200 dark:border-slate-800 rounded-xl overflow-hidden shadow-sm min-h-[560px] xl:min-h-[620px]`}>
             {selectedStock ? (
               <>
-                <div className="p-3 bg-gray-50 dark:bg-slate-900/70 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between shrink-0">
-                  <div>
+                <div className="p-3 bg-gray-50 dark:bg-slate-900/70 border-b border-gray-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => setListCollapsed((v) => !v)}
+                    aria-pressed={listCollapsed}
+                    title={listCollapsed ? (market === "US" ? "Show full list" : "Tunjuk senarai penuh") : (market === "US" ? "Shrink list, widen chart" : "Kecilkan senarai, besarkan carta")}
+                    className="hidden xl:inline-flex shrink-0 items-center justify-center w-7 h-7 rounded-md border border-gray-300 dark:border-slate-700 text-gray-600 dark:text-slate-300 hover:border-[#26A69A] hover:text-[#26A69A] transition"
+                  >
+                    <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                      {listCollapsed ? <path d="M9 6l6 6-6 6" /> : <path d="M15 6l-6 6 6 6" />}
+                    </svg>
+                  </button>
+                  <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <h3 className="text-sm font-bold text-gray-900 dark:text-gray-100">
                         {selectedStock.Name}
                       </h3>
                       <span className="text-xs font-mono font-bold text-amber-500 dark:text-amber-400">
                         {activeTicker}
+                      </span>
+                      <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-[#26A69A]/15 text-[#26A69A] border border-[#26A69A]/30">
+                        {isCombineTf ? "1D | 1W" : timeframeLabel(interval)}
                       </span>
                       {selectedStock.Shariah === "Yes" && (
                         <span className="text-[9px] px-1 py-0.5 rounded bg-emerald-500/10 text-emerald-600 font-bold border border-emerald-500/30">
@@ -1211,8 +1284,9 @@ export function SubsectorStocksTable({
                       )}
                     </div>
                   </div>
+                  </div>
 
-                  <div className="text-right text-[11px] text-gray-500 dark:text-slate-400">
+                  <div className="text-right text-[11px] text-gray-500 dark:text-slate-400 shrink-0">
                     {market !== "US" && (
                       <div>Vol: <span className="font-mono text-gray-700 dark:text-gray-300">{selectedStock.Volume ?? "-"}</span></div>
                     )}
