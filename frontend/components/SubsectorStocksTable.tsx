@@ -142,6 +142,29 @@ function SortIcon({
 // ─────────────────────────────────────────────────────────────
 // Sub-Komponen Kad Carta Individu (Grid View)
 // ─────────────────────────────────────────────────────────────
+/** Mount children only when the box nears the viewport (and keep them mounted afterwards),
+ *  so Full Mode does not fetch and draw every chart at once. */
+function LazyMount({ children, className, label }: { children: React.ReactNode; className: string; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [visible, setVisible] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || visible) return;
+    if (typeof IntersectionObserver === "undefined") { setVisible(true); return; }
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((e) => e.isIntersecting)) { setVisible(true); io.disconnect(); }
+    }, { rootMargin: "400px 0px" });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [visible]);
+  if (visible) return <>{children}</>;
+  return (
+    <div ref={ref} className={`${className} rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/30 flex items-center justify-center`}>
+      <span className="text-[11px] text-gray-400 font-mono">{label}</span>
+    </div>
+  );
+}
+
 function SingleStockGridCard({
   item,
   market,
@@ -397,7 +420,9 @@ export function SubsectorStocksTable({
   const [currentPage, setCurrentPage] = useState<number>(1);
   const pageSize = 16;
   const [gridPage, setGridPage] = useState<number>(1);
-  const gridPageSize = 6;
+  const gridPageSize = 3; // 3 lajur x 1 baris setiap halaman
+  // Full Mode: semua carta (ikut penapis) dalam satu halaman, dimuatkan bila ditatal
+  const [gridFull, setGridFull] = useState<boolean>(false);
 
   // 1. Fungsi Utama Ambil Data
   // Hanya respons permintaan terakhir dipakai (elak data pasaran/penapis lama)
@@ -816,6 +841,27 @@ export function SubsectorStocksTable({
               </>
             )}
           </button>
+
+          {/* ⭐ Full Mode: semua carta sekali gus (3 lajur), dimuatkan bila ditatal */}
+          {viewMode === "grid" && (
+            <button
+              type="button"
+              disabled={loading || sortedStocks.length === 0}
+              onClick={() => setGridFull((v) => !v)}
+              aria-pressed={gridFull}
+              className={`text-xs px-3 py-1.5 rounded-lg border font-medium transition shadow-sm flex items-center gap-1.5 ${
+                gridFull
+                  ? "bg-[#26A69A] hover:bg-[#1f8c82] text-white border-[#26A69A]"
+                  : "bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-200 border-gray-300 dark:border-gray-700 hover:border-[#26A69A]"
+              }`}
+              title={market === "US" ? "Show every chart on one page; charts load as you scroll" : "Papar semua carta dalam satu halaman; carta dimuatkan bila ditatal"}
+            >
+              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                {gridFull ? <path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5" /> : <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />}
+              </svg>
+              <span>{gridFull ? (market === "US" ? "Exit Full Mode" : "Keluar Full Mode") : `Full Mode (${sortedStocks.length})`}</span>
+            </button>
+          )}
         </div>
 
         {/* Butang Refresh */}
@@ -869,23 +915,38 @@ export function SubsectorStocksTable({
           ) : (
             <>
               <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
-                {paginatedGridStocks.map((item) => (
-                  <SingleStockGridCard
-                    key={item.Code}
-                    item={item}
-                    market={market}
-                    theme={theme}
-                    currencySymbol={currencySymbol}
-                    onAddToMonitoring={handleAddToMonitoring}
-                    monitorStatus={monitorStatus[item.Code] || "idle"}
-                    interval={interval}
-                    isCombineTf={isCombineTf}
-                  />
-                ))}
+                {(gridFull ? sortedStocks : paginatedGridStocks).map((item) => {
+                  const card = (
+                    <SingleStockGridCard
+                      key={item.Code}
+                      item={item}
+                      market={market}
+                      theme={theme}
+                      currencySymbol={currencySymbol}
+                      onAddToMonitoring={handleAddToMonitoring}
+                      monitorStatus={monitorStatus[item.Code] || "idle"}
+                      interval={interval}
+                      isCombineTf={isCombineTf}
+                    />
+                  );
+                  return gridFull ? (
+                    <LazyMount key={item.Code} className={isCombineTf ? "h-[620px]" : "h-[480px] sm:h-[520px]"} label={`${item.Name} (${item.Code})`}>
+                      {card}
+                    </LazyMount>
+                  ) : (
+                    card
+                  );
+                })}
               </div>
 
+              {gridFull && (
+                <div className="px-3 py-2 text-center text-[11px] text-gray-500 dark:text-gray-400">
+                  {market === "US" ? `${sortedStocks.length} charts · loaded as you scroll` : `${sortedStocks.length} carta · dimuatkan bila ditatal`}
+                </div>
+              )}
+
               {/* Pagination Grid */}
-              {totalGridPages > 1 && (
+              {!gridFull && totalGridPages > 1 && (
                 <div className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-900/90 border border-gray-200 dark:border-gray-800 rounded-xl text-[11px] text-gray-500 dark:text-gray-400">
                   <div>
                     Menunjukkan {(gridPage - 1) * gridPageSize + 1}–
