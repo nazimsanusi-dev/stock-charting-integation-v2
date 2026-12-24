@@ -19,6 +19,35 @@ const StockChart = dynamic(
   }
 );
 
+type SetupFilter = "ENTRY_MONITOR" | "ENTRY" | "MONITOR" | "IGNORE" | "ALL";
+
+function matchesSetupFilter(s: SubsectorStockItem, f: SetupFilter): boolean {
+  const d = s.Setup_Decision;
+  if (f === "ALL") return true;
+  if (f === "ENTRY_MONITOR") return d === "ENTRY" || d === "MONITOR";
+  if (f === "IGNORE") return d !== "ENTRY" && d !== "MONITOR";
+  return d === f;
+}
+
+const SETUP_STYLE: Record<string, string> = {
+  ENTRY: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/40",
+  MONITOR: "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/40",
+  IGNORE: "bg-gray-500/10 text-gray-500 dark:text-gray-400 border-gray-500/30",
+};
+
+function SetupBadge({ decision, compact = false }: { decision?: string | null; compact?: boolean }) {
+  if (!decision) return null;
+  const label = compact ? (decision === "ENTRY" ? "E" : decision === "MONITOR" ? "M" : "–") : decision;
+  return (
+    <span
+      title={`Enjin v4.1: ${decision}`}
+      className={`inline-flex items-center justify-center mr-1.5 px-1 rounded border text-[9px] font-bold align-middle ${compact ? "min-w-[16px]" : "py-0.5"} ${SETUP_STYLE[decision] ?? SETUP_STYLE.IGNORE}`}
+    >
+      {label}
+    </span>
+  );
+}
+
 interface Props {
   subsectors: SubsectorRank[];
   theme?: "dark" | "light";
@@ -343,6 +372,8 @@ export function SubsectorStocksTable({
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [minPrice, setMinPrice] = useState<string>(market === "US" ? "1.0" : "0.3");
   const [isEmaBullish, setIsEmaBullish] = useState<boolean>(false);
+  // Penapis label enjin v4.1 untuk senarai EMA Screener
+  const [setupFilter, setSetupFilter] = useState<SetupFilter>("ENTRY_MONITOR");
   
   // Timeframe & Combine State (Default: 2y & 1d)
   const [interval, setInterval] = useState<Timeframe>(DEFAULT_TIMEFRAME);
@@ -395,7 +426,8 @@ export function SubsectorStocksTable({
       setCurrentPage(1);
       setGridPage(1);
       if (data && data.length > 0) {
-        setSelectedStock(data[0]);
+        const useSetup = emaBullish && targetMarket !== "US";
+        setSelectedStock(useSetup ? data.find((d) => matchesSetupFilter(d, setupFilter)) ?? data[0] : data[0]);
       } else {
         setSelectedStock(null);
       }
@@ -483,7 +515,9 @@ export function SubsectorStocksTable({
   // 2. Susun Data secara Dinamik
   const sortedStocks = useMemo(() => {
     if (!isStocksForMarket || !stocks || stocks.length === 0) return [];
-    return [...stocks].sort((a: any, b: any) => {
+    const useSetup = isEmaBullish && market !== "US";
+    const visible = useSetup ? stocks.filter((s) => matchesSetupFilter(s, setupFilter)) : stocks;
+    return [...visible].sort((a: any, b: any) => {
       let aVal = a[sortField];
       let bVal = b[sortField];
 
@@ -503,7 +537,20 @@ export function SubsectorStocksTable({
       if (aVal > bVal) return sortDirection === "asc" ? 1 : -1;
       return 0;
     });
-  }, [stocks, sortField, sortDirection, isStocksForMarket]);
+  }, [stocks, sortField, sortDirection, isStocksForMarket, isEmaBullish, market, setupFilter]);
+
+  const setupCounts = useMemo(() => {
+    const c = { ENTRY: 0, MONITOR: 0, IGNORE: 0, NONE: 0 };
+    if (!isEmaBullish || market === "US" || !isStocksForMarket) return c;
+    for (const s of stocks) {
+      const d = s.Setup_Decision;
+      if (d === "ENTRY" || d === "MONITOR" || d === "IGNORE") c[d] += 1;
+      else c.NONE += 1;
+    }
+    return c;
+  }, [stocks, isEmaBullish, market, isStocksForMarket]);
+  const setupFilterLabel = { ENTRY_MONITOR: "ENTRY atau MONITOR", ENTRY: "ENTRY", MONITOR: "MONITOR", IGNORE: "IGNORE", ALL: "" }[setupFilter];
+  const setupDate = useMemo(() => stocks.find((s) => s.Setup_Date)?.Setup_Date ?? null, [stocks]);
 
   // 3. Pagination Jadual
   const totalPages = Math.ceil(sortedStocks.length / pageSize) || 1;
@@ -713,6 +760,30 @@ export function SubsectorStocksTable({
             <span>EMA Screener</span>
           </button>
 
+          {/* ⭐ Penapis label enjin v4.1 (muncul bila EMA Screener aktif) */}
+          {isEmaBullish && market !== "US" && (
+            <label className="inline-flex items-center gap-1.5 text-xs" title={setupDate ? `Label enjin v4.1 bertarikh ${setupDate}` : "Label enjin v4.1"}>
+              <span className="text-gray-500 dark:text-slate-400 font-medium">Setup v4.1:</span>
+              <select
+                id="setup-filter"
+                value={setupFilter}
+                onChange={(e) => {
+                  setSetupFilter(e.target.value as SetupFilter);
+                  setCurrentPage(1);
+                  setGridPage(1);
+                }}
+                className="text-xs px-2 py-1.5 rounded-lg border border-amber-400/70 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/40"
+              >
+                <option value="ENTRY_MONITOR">ENTRY + MONITOR ({setupCounts.ENTRY + setupCounts.MONITOR})</option>
+                <option value="ENTRY">ENTRY ({setupCounts.ENTRY})</option>
+                <option value="MONITOR">MONITOR ({setupCounts.MONITOR})</option>
+                <option value="IGNORE">IGNORE ({setupCounts.IGNORE + setupCounts.NONE})</option>
+                <option value="ALL">Semua ({stocks.length})</option>
+              </select>
+              {setupDate && <span className="text-[10px] text-gray-400 font-mono">{setupDate}</span>}
+            </label>
+          )}
+
           {/* ⭐ Butang Toggle Paparan Grid vs Jadual */}
           <button
             type="button"
@@ -741,7 +812,7 @@ export function SubsectorStocksTable({
                   <rect width="7" height="7" x="14" y="14" rx="1" />
                   <rect width="7" height="7" x="3" y="14" rx="1" />
                 </svg>
-                <span>{market === "US" ? (loading ? "Loading..." : `Show All Charts (${stocks.length})`) : (loading ? "Memuatkan..." : `Papar Semua Carta (${stocks.length})`)}</span>
+                <span>{market === "US" ? (loading ? "Loading..." : `Show All Charts (${sortedStocks.length})`) : (loading ? "Memuatkan..." : `Papar Semua Carta (${sortedStocks.length})`)}</span>
               </>
             )}
           </button>
@@ -791,9 +862,9 @@ export function SubsectorStocksTable({
             <div className="p-4 bg-rose-500/10 border border-rose-500/20 text-rose-500 text-xs rounded-xl text-center">
               {error}
             </div>
-          ) : stocks.length === 0 ? (
+          ) : sortedStocks.length === 0 ? (
             <div className="py-20 text-center text-xs text-gray-400 border border-gray-200 dark:border-gray-800 rounded-xl bg-white dark:bg-gray-900/30">
-              Tiada saham melepasi kriteria penapisan.
+              {stocks.length > 0 ? `Tiada saham ${setupFilterLabel} dalam senarai EMA Screener hari ini.` : "Tiada saham melepasi kriteria penapisan."}
             </div>
           ) : (
             <>
@@ -818,7 +889,7 @@ export function SubsectorStocksTable({
                 <div className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-900/90 border border-gray-200 dark:border-gray-800 rounded-xl text-[11px] text-gray-500 dark:text-gray-400">
                   <div>
                     Menunjukkan {(gridPage - 1) * gridPageSize + 1}–
-                    {Math.min(gridPage * gridPageSize, stocks.length)} daripada {stocks.length} carta saham
+                    {Math.min(gridPage * gridPageSize, sortedStocks.length)} daripada {sortedStocks.length} carta saham
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -871,9 +942,9 @@ export function SubsectorStocksTable({
                   Cuba Lagi
                 </button>
               </div>
-            ) : stocks.length === 0 ? (
+            ) : sortedStocks.length === 0 ? (
               <div className="py-20 text-center text-xs text-gray-400 border border-gray-200 dark:border-gray-800 rounded-xl">
-                {market === "US" ? "No stocks meet the filtering criteria (Min Price: " + currencySymbol + (minPrice || "0") + ")." : `Tiada saham melepasi kriteria penapisan (Min Harga: ${currencySymbol}${minPrice || "0"}).`}
+                {market === "US" ? "No stocks meet the filtering criteria (Min Price: " + currencySymbol + (minPrice || "0") + ")." : stocks.length > 0 ? `Tiada saham ${setupFilterLabel} dalam senarai EMA Screener hari ini.` : `Tiada saham melepasi kriteria penapisan (Min Harga: ${currencySymbol}${minPrice || "0"}).`}
               </div>
             ) : (
               <div className="overflow-hidden rounded-xl border border-gray-200 dark:border-gray-800 bg-white dark:bg-gray-900/40 shadow-sm">
@@ -912,6 +983,7 @@ export function SubsectorStocksTable({
                           >
                             <td className="py-2 px-3 truncate text-gray-800 dark:text-gray-200">
                               {isSelected && <span className="text-amber-500 mr-1">▶</span>}
+                              {isEmaBullish && <SetupBadge decision={item.Setup_Decision} compact />}
                               {item.Name}
                             </td>
                             <td className="py-2 px-2 text-right font-mono font-semibold text-gray-900 dark:text-gray-100">
@@ -1065,6 +1137,7 @@ export function SubsectorStocksTable({
                               className={`py-2 px-3 text-gray-800 dark:text-gray-200 truncate min-w-[130px] max-w-[130px] sticky left-0 z-[5] border-r border-gray-200 dark:border-gray-800 shadow-[2px_0_4px_-2px_rgba(0,0,0,0.12)] ${stickyBg}`}
                             >
                               {isSelected && <span className="text-amber-500 mr-1">▶</span>}
+                              {isEmaBullish && <SetupBadge decision={item.Setup_Decision} compact />}
                               {item.Name}
                             </td>
 
@@ -1193,10 +1266,10 @@ export function SubsectorStocksTable({
                 )}
 
                 {/* Pagination Jadual */}
-                {stocks.length > pageSize && (
+                {sortedStocks.length > pageSize && (
                   <div className="flex items-center justify-between px-3 py-2 bg-gray-50 dark:bg-gray-900/90 border-t border-gray-200 dark:border-gray-800 text-[11px] text-gray-500 dark:text-gray-400">
                     <div className={listCollapsed ? "hidden 2xl:block" : ""}>
-                      {startIndex + 1}–{Math.min(startIndex + pageSize, stocks.length)} {market === "US" ? "of" : "dari"} {stocks.length} {market === "US" ? "stocks" : "saham"}
+                      {startIndex + 1}–{Math.min(startIndex + pageSize, sortedStocks.length)} {market === "US" ? "of" : "dari"} {sortedStocks.length} {market === "US" ? "stocks" : "saham"}
                     </div>
                     <div className="flex items-center gap-1.5">
                       <button
@@ -1262,6 +1335,19 @@ export function SubsectorStocksTable({
                         renderRecommendationBadge(selectedStock.recommendation)
                       )}
                     </div>
+                    {isEmaBullish && market !== "US" && selectedStock.Setup_Decision && (
+                      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-600 dark:text-slate-300">
+                        <SetupBadge decision={selectedStock.Setup_Decision} />
+                        {selectedStock.Setup_Score != null && <span>Skor <strong>{selectedStock.Setup_Score}</strong></span>}
+                        {selectedStock.Setup_Pivot != null && selectedStock.Setup_Decision !== "IGNORE" && (
+                          <span>Pivot <strong className="font-mono">{Number(selectedStock.Setup_Pivot).toFixed(3)}</strong></span>
+                        )}
+                        {selectedStock.Setup_Cut_Loss != null && selectedStock.Setup_Decision !== "IGNORE" && (
+                          <span>Cut loss 5% <strong className="font-mono text-rose-500">{Number(selectedStock.Setup_Cut_Loss).toFixed(3)}</strong></span>
+                        )}
+                        {selectedStock.Setup_Reason && <span className="basis-full text-gray-500 dark:text-slate-400">{selectedStock.Setup_Reason}</span>}
+                      </div>
+                    )}
                     <div className="flex items-center gap-2 text-xs text-gray-500 dark:text-slate-400 mt-0.5">
                       <span>{market === "US" ? "Price" : "Harga"}: <strong className="text-gray-800 dark:text-gray-200">{currencySymbol}{selectedStock.Price}</strong></span>
                       {market === "US" && selectedStock.marketCapClassification && (

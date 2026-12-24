@@ -7,6 +7,7 @@ import { GridView } from "@/components/GridView";
 import { TableView } from "@/components/TableView";
 import { IndexChart } from "@/components/IndexChart";
 import { CommodityPage } from "@/components/CommodityPage";
+import { AutotradePage } from "@/components/AutotradePage";
 import { OHLCSummary } from "@/components/OHLCSummary";
 import { RankingTable } from "@/components/RankingTable";
 import { SubsectorHeatmap } from "@/components/SubsectorHeatmap";
@@ -25,7 +26,7 @@ import type {
 } from "@/lib/types";
 
 export interface ExtendedSidebarParams extends SidebarParams {
-  activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector" | "commodity";
+  activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector" | "commodity" | "autotrade";
 }
 
 // Seksyen papan pemuka. Keadaan buka/tutup diingat dalam localStorage.
@@ -522,6 +523,8 @@ export default function Home() {
           </div>
         ) : activeTab === "commodity" ? (
           <CommodityPage theme={params.theme} />
+        ) : activeTab === "autotrade" ? (
+          <AutotradePage theme={params.theme} />
         ) : (
           /* ================================================================
               SECONDARY TAB: GOOGLE SHEETS & MONITORING TRACKER

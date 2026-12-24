@@ -312,6 +312,23 @@ class BigQueryService:
             else:
                 join_sql = (
                     "INNER JOIN `etl-stock-screener-bursa.bursa_dataset.ema_bullish_detector` ema ON TRIM(CAST(s.Code AS STRING)) = TRIM(CAST(ema.code AS STRING))"
+                    # Label enjin v4.1 terkini (ENTRY / MONITOR / IGNORE) untuk setiap saham EMA screener
+                    " LEFT JOIN (SELECT code, decision, score, setup, reason, pivot, cut_loss, signal_date"
+                    " FROM `etl-stock-screener-bursa.bursa_dataset.setup_signals`"
+                    " WHERE signal_date = (SELECT MAX(signal_date) FROM `etl-stock-screener-bursa.bursa_dataset.setup_signals`)) sig"
+                    " ON TRIM(CAST(s.Code AS STRING)) = sig.code"
+                    if ema_bullish
+                    else ""
+                )
+                setup_cols = (
+                    """,
+                        sig.decision AS Setup_Decision,
+                        SAFE_CAST(sig.score AS INT64) AS Setup_Score,
+                        sig.setup AS Setup_Name,
+                        sig.reason AS Setup_Reason,
+                        SAFE_CAST(sig.pivot AS FLOAT64) AS Setup_Pivot,
+                        SAFE_CAST(sig.cut_loss AS FLOAT64) AS Setup_Cut_Loss,
+                        CAST(sig.signal_date AS STRING) AS Setup_Date"""
                     if ema_bullish
                     else ""
                 )
@@ -346,7 +363,7 @@ class BigQueryService:
                         SAFE_CAST(s.ROE AS FLOAT64) AS ROE, 
                         SAFE_CAST(s.DY AS FLOAT64) AS DY,
                         TRIM(s.Scraped_Sector) AS Scraped_Sector, 
-                        TRIM(s.Scraped_Subsector) AS Scraped_Subsector
+                        TRIM(s.Scraped_Subsector) AS Scraped_Subsector{setup_cols}
                     FROM `etl-stock-screener-bursa.bursa_dataset.stocks` s
                     {join_sql}
                     {where_sql}
@@ -434,6 +451,29 @@ class BigQueryService:
             raise Exception(f"BigQuery Insert Errors: {res_json.get('insertErrors')}")
 
         return row_data
+
+    async def get_autotrade(self):
+        """Buku paper trading enjin v4.1: semua trade dan lengkung ekuiti akaun model."""
+        base = f"{self.project_id}.{self.dataset_id}"
+        trades = await self._execute_query(f"""
+            SELECT trade_id, code, name, subsector, status, CAST(signal_date AS STRING) AS signal_date,
+                   score, CAST(entry_date AS STRING) AS entry_date, entry_price, cut_loss, exit_pending,
+                   CAST(exit_date AS STRING) AS exit_date, exit_price, exit_reason, CAST(last_date AS STRING) AS last_date,
+                   last_close, max_close, ret_pct, days_held, in_portfolio, alloc_rm, pnl_rm
+            FROM `{base}.autotrade_trades`
+            ORDER BY COALESCE(entry_date, signal_date) DESC
+        """)
+        equity = await self._execute_query(f"""
+            SELECT CAST(date AS STRING) AS date, equity, cash, open_positions, closed_trades, realized_pnl, klci_close
+            FROM `{base}.autotrade_equity`
+            ORDER BY date
+        """)
+        latest = await self._execute_query(f"""
+            SELECT CAST(MAX(signal_date) AS STRING) AS d, COUNTIF(decision = 'ENTRY') AS entry, COUNTIF(decision = 'MONITOR') AS monitor
+            FROM `{base}.setup_signals`
+            WHERE signal_date = (SELECT MAX(signal_date) FROM `{base}.setup_signals`)
+        """)
+        return trades or [], equity or [], (latest or [{}])[0]
 
     async def get_monitoring_table_data(self):
         """Ambil data stock_monitoring dalam format sedia untuk TableView UI."""

@@ -38,6 +38,62 @@ export interface SheetsResponse {
   sheets: SheetEntry[];
 }
 
+export interface AutotradeTrade {
+  trade_id: string;
+  code: string;
+  name: string;
+  subsector?: string | null;
+  status: "PENDING" | "OPEN" | "CLOSED";
+  signal_date: string | null;
+  signal_close?: number | null;
+  score: number | null;
+  entry_date: string | null;
+  entry_price: number | null;
+  cut_loss: number | null;
+  exit_pending: boolean;
+  exit_date: string | null;
+  exit_price: number | null;
+  exit_reason: string | null;
+  last_date: string | null;
+  last_close: number | null;
+  max_close: number | null;
+  ret_pct: number | null;
+  days_held: number | null;
+  in_portfolio: boolean;
+  alloc_rm: number | null;
+  pnl_rm: number | null;
+}
+
+export interface AutotradeData {
+  summary: {
+    start_date: string;
+    capital: number;
+    equity: number;
+    total_return: number;
+    klci_return: number | null;
+    max_drawdown: number;
+    closed: number;
+    open: number;
+    pending: number;
+    win_rate: number | null;
+    avg_ret: number | null;
+    avg_win: number | null;
+    avg_loss: number | null;
+    payoff: number | null;
+    best: number | null;
+    worst: number | null;
+    avg_days: number | null;
+    longest_losing_streak: number;
+    current_losing_streak: number;
+    last_signal_date: string | null;
+    today_entry: number | null;
+    today_monitor: number | null;
+  };
+  backtest: { win_rate: number; avg_win: number; avg_loss: number; avg_ret: number; avg_days: number };
+  trades: AutotradeTrade[];
+  equity: { date: string; equity: number; cash: number; open_positions: number; closed_trades: number; realized_pnl: number; klci_close: number | null }[];
+}
+
 export interface StocksResponse {
   stocks: Stock[];
 }
@@ -196,6 +252,11 @@ export const api = {
   async commodityCpo(interval: "1d" | "1wk" = "1d"): Promise<CommodityChartData> {
     const query = new URLSearchParams({ interval: interval === "1wk" ? "1wk" : "1d" });
     return apiFetch<CommodityChartData>(`/api/commodity/cpo?${query.toString()}`);
+  },
+
+  // GET /api/autotrade  (buku paper trading enjin v4.1)
+  async autotrade(): Promise<AutotradeData> {
+    return apiFetch<AutotradeData>("/api/autotrade");
   },
 
   // GET /api/commodity/news?topic=...

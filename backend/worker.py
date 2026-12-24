@@ -143,6 +143,84 @@ def _validate_monitoring_payload(payload) -> str | None:
   return None
 
 
+AUTOTRADE_CAPITAL = 10_000.0
+AUTOTRADE_START = "2027-01-01"
+# Jangkaan dari backtest 2023–2025 (v4 entry + cut loss 5% + keluar bawah EMA20)
+AUTOTRADE_BACKTEST = {"win_rate": 0.32, "avg_win": 0.154, "avg_loss": -0.042,
+                      "avg_ret": 0.020, "avg_days": 15.3}
+
+
+def _num(v, cast=float):
+  try:
+    return None if v is None or v == "" else cast(float(v))
+  except (TypeError, ValueError):
+    return None
+
+
+def _autotrade_payload(trades: list, equity: list, latest: dict) -> dict:
+  """Ringkasan prestasi buku paper trading v4.1 (dikira di sini supaya
+  frontend hanya memaparkan)."""
+  for t in trades:
+    for k in ("entry_price", "cut_loss", "exit_price", "last_close", "max_close",
+              "ret_pct", "alloc_rm", "pnl_rm"):
+      t[k] = _num(t.get(k))
+    for k in ("score", "days_held"):
+      t[k] = _num(t.get(k), int)
+    for k in ("exit_pending", "in_portfolio"):
+      t[k] = str(t.get(k)).lower() == "true"
+  for e in equity:
+    for k in ("equity", "cash", "realized_pnl", "klci_close"):
+      e[k] = _num(e.get(k))
+    for k in ("open_positions", "closed_trades"):
+      e[k] = _num(e.get(k), int)
+
+  closed = sorted([t for t in trades if t["status"] == "CLOSED" and t["ret_pct"] is not None],
+                  key=lambda t: (t.get("exit_date") or "", t.get("trade_id") or ""))
+  rets = [t["ret_pct"] for t in closed]
+  wins = [r for r in rets if r > 0]
+  losses = [r for r in rets if r <= 0]
+  streak = longest = 0
+  for r in rets:
+    streak = streak + 1 if r <= 0 else 0
+    longest = max(longest, streak)
+  last_eq = equity[-1]["equity"] if equity else AUTOTRADE_CAPITAL
+  peak, max_dd = AUTOTRADE_CAPITAL, 0.0
+  for e in equity:
+    if e["equity"] is None:
+      continue
+    peak = max(peak, e["equity"])
+    max_dd = min(max_dd, e["equity"] / peak - 1)
+  klci_ret = None
+  if len(equity) >= 2 and equity[0]["klci_close"] and equity[-1]["klci_close"]:
+    klci_ret = equity[-1]["klci_close"] / equity[0]["klci_close"] - 1
+  avg = lambda xs: (sum(xs) / len(xs)) if xs else None
+  summary = {
+      "start_date": AUTOTRADE_START,
+      "capital": AUTOTRADE_CAPITAL,
+      "equity": last_eq,
+      "total_return": last_eq / AUTOTRADE_CAPITAL - 1,
+      "klci_return": klci_ret,
+      "max_drawdown": max_dd,
+      "closed": len(closed),
+      "open": sum(1 for t in trades if t["status"] == "OPEN"),
+      "pending": sum(1 for t in trades if t["status"] == "PENDING"),
+      "win_rate": (len(wins) / len(rets)) if rets else None,
+      "avg_ret": avg(rets),
+      "avg_win": avg(wins),
+      "avg_loss": avg(losses),
+      "payoff": (avg(wins) / -avg(losses)) if wins and losses and avg(losses) else None,
+      "best": max(rets) if rets else None,
+      "worst": min(rets) if rets else None,
+      "avg_days": avg([t["days_held"] for t in closed if t["days_held"] is not None]),
+      "longest_losing_streak": longest,
+      "current_losing_streak": streak,
+      "last_signal_date": latest.get("d"),
+      "today_entry": _num(latest.get("entry"), int),
+      "today_monitor": _num(latest.get("monitor"), int),
+  }
+  return {"summary": summary, "backtest": AUTOTRADE_BACKTEST, "trades": trades, "equity": equity}
+
+
 async def _get_bq_service(env):
   """Inisialisasi BigQueryService dengan penjanaan token GCP automatik."""
   project_id = (
@@ -287,6 +365,14 @@ async def _route(request, env):
           },
           cache_seconds=300,
       )
+    except Exception:
+      return _server_error()
+
+  if path == "/api/autotrade":
+    try:
+      bq = await _get_bq_service(env)
+      trades, equity, latest = await bq.get_autotrade()
+      return _json(_autotrade_payload(trades, equity, latest), cache_seconds=300)
     except Exception:
       return _server_error()
 

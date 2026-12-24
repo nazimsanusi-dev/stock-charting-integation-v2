@@ -20,7 +20,7 @@ const TIMEFRAMES = [
 ] as const;
 
 interface ExtendedSidebarParams extends SidebarParams {
-  activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector" | "commodity";
+  activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector" | "commodity" | "autotrade";
 }
 
 type TabKey = NonNullable<ExtendedSidebarParams["activeTab"]>;
@@ -30,6 +30,7 @@ const NAV_TABS: { key: TabKey; icon: string; label: string }[] = [
   { key: "commodity", icon: "🌴", label: "Komoditi (CPO)" },
   { key: "sheets", icon: "📋", label: "Stock Tracker (MY & US)" },
   { key: "monitoring", icon: "🎯", label: "Stock Monitoring" },
+  { key: "autotrade", icon: "🤖", label: "Autotrade Monitoring" },
 ];
 
 interface Props {
@@ -349,6 +350,17 @@ export function Sidebar({ params, onChange }: Props) {
           }`}
         >
           <span>🎯</span> Stock Monitoring
+        </button>
+
+        <button
+          onClick={() => selectTab("autotrade")}
+          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
+            activeTab === "autotrade"
+              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
+              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+          }`}
+        >
+          <span>🤖</span> Autotrade Monitoring
         </button>
       </div>
 

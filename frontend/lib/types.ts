@@ -125,6 +125,14 @@ export interface SubsectorStockItem {
   marketCapClassification: string;
   recommendation: string;
   ema_bullish: boolean;
+  // Label enjin v4.1 (hanya bila EMA Screener aktif, pasaran MY)
+  Setup_Decision?: "ENTRY" | "MONITOR" | "IGNORE" | null;
+  Setup_Score?: number | string | null;
+  Setup_Name?: string | null;
+  Setup_Reason?: string | null;
+  Setup_Pivot?: number | string | null;
+  Setup_Cut_Loss?: number | string | null;
+  Setup_Date?: string | null;
 }
 
 export interface AddMonitoringPayload {

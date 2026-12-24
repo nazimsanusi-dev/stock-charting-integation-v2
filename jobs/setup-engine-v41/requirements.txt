@@ -1,0 +1,6 @@
+google-cloud-bigquery>=3.14.0
+pandas>=2.0.0
+numpy>=1.26
+requests>=2.31
+db-dtypes>=1.1.1
+pyarrow>=14.0
