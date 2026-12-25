@@ -259,3 +259,52 @@ V41_EXIT_EMA = 20          # take profit / exit when the daily close is below EM
 def exit_plan_v41(entry_price):
     """Return the fixed cut-loss price for a v4.1 trade. The profit exit is dynamic: close < EMA20."""
     return round(entry_price * (1 - V41_CUT_LOSS), 3)
+
+
+# ---------------- v4.1-US: separate rules for US shariah stocks (backtest 2023-2025 + check on 2026) ----------------
+US_MIN_DOLLAR_VOL = 1_000_000   # median daily dollar volume, 20 days
+US_MIN_PRICE = 5.0
+US_MIN_MCAP_M = 10_000          # USD millions: ENTRY only for large caps (small caps lagged SPY in the backtest)
+US_MAX_TAILS_ATR = 1            # <= 1 day in 40 with a wick > 1.5x ATR
+US_MAX_GAPS_ATR = 1             # <= 1 gap > 2x ATR in 60 days
+US_MAX_VOL_RATIO = 0.9          # 10-day volume <= 0.9x the 50-day average (quiet, not chased)
+US_STOP = 0.15                  # safety stop 15% below entry
+US_HOLD_DAYS = 60               # time exit: sell at the close of the 60th trading day
+
+
+def us_extras(d: pd.DataFrame) -> dict:
+    """ATR-relative tails/gaps for the latest bar (the US version of the Bursa 6% / 8% rules)."""
+    c, h, l, o = d.close, d.high, d.low, d.open
+    pc = c.shift(1)
+    tr = pd.concat([h - l, (h - pc).abs(), (l - pc).abs()], axis=1).max(axis=1)
+    atr = tr.rolling(14).mean()
+    wick = np.maximum(h - np.maximum(o, c), np.minimum(o, c) - l)
+    tails = (wick > 1.5 * atr.shift(1)).rolling(40, min_periods=20).sum()
+    gaps = ((o - pc).abs() > 2.0 * atr.shift(1)).rolling(60, min_periods=20).sum()
+    return dict(atr_pct=float(atr.iloc[-1] / c.iloc[-1]), tails_atr_40=float(tails.iloc[-1]), gaps_atr_60=float(gaps.iloc[-1]))
+
+
+def decide_us(r):
+    """ENTRY = Trend Template 7/7 + clean chart + large cap + quiet volume. MONITOR = clean uptrend that is
+    small cap or not quiet yet. Returns decision, reason, score, setup, pivot, stop."""
+    if pd.isna(r.close) or r.bars < 200:
+        return "IGNORE", "Data < 200 hari", np.nan, "", np.nan, np.nan
+    fails = []
+    if r.med_value_20d < US_MIN_DOLLAR_VOL: fails.append(f"Tidak cair (median ${r.med_value_20d/1e6:,.2f}j/hari)")
+    if r.close < US_MIN_PRICE: fails.append("Harga < $5")
+    if r.tt_pass < 7: fails.append(f"Trend Template {int(r.tt_pass)}/7 (gagal: {r.tt_fail})")
+    if r.tails_atr_40 > US_MAX_TAILS_ATR: fails.append(f"Ekor panjang ({int(r.tails_atr_40)} hari dalam 40)")
+    if r.gaps_atr_60 > US_MAX_GAPS_ATR: fails.append(f"Harga melompat ({int(r.gaps_atr_60)} gap besar dalam 60 hari)")
+    mcap = r.get("mcap")
+    big = mcap is not None and not pd.isna(mcap) and float(mcap) >= US_MIN_MCAP_M
+    quiet = r.vol_dryup <= US_MAX_VOL_RATIO
+    rs = 0.5 if pd.isna(r.get("rs_pct")) else r.rs_pct
+    score = int(max(0, min(100, round(40 + 20 * big + 15 * quiet + 15 * rs + 10 * max(0, 1 + r.pct_from_52w_high / 0.25) - 30 * bool(fails)))))
+    if fails:
+        return "IGNORE", "; ".join(fails), score, "", r.pivot, np.nan
+    if big and quiet:
+        return "ENTRY", "Trend sihat, saham besar, carta bersih, volume reda; pegang 60 hari, stop 15%", score, "Uptrend besar + volume kering (v4.1-US)", r.pivot, np.nan
+    if not big:
+        cap = "tiada data" if mcap is None or pd.isna(mcap) else f"${float(mcap)/1000:,.1f}B"
+        return "MONITOR", f"Carta bersih tetapi saham kecil ({cap}); dalam backtest saham < $10B purata bawah SPY, risiko lebih tinggi", score, "Saham kecil", r.pivot, np.nan
+    return "MONITOR", f"Saham besar dan carta bersih; tunggu volume reda (10h/50h = {r.vol_dryup:.2f}, perlu ≤ {US_MAX_VOL_RATIO})", score, "Tunggu volume reda", r.pivot, np.nan

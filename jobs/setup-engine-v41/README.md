@@ -1,4 +1,4 @@
-# setup-engine-v41-job (Cloud Run job)
+# setup-engine-v41-job / setup-engine-us-job (Cloud Run jobs)
 
 Runs every Bursa trading day at 19:00 MYT (Cloud Scheduler `setup-engine-v41-trigger`, `0 19 * * 1-5`).
 
@@ -9,9 +9,17 @@ Runs every Bursa trading day at 19:00 MYT (Cloud Scheduler `setup-engine-v41-tri
    Trading starts on `AUTOTRADE_START` (2027-01-01).
 4. Sends ENTRY signals and trade events to Telegram.
 
-If the latest KLCI bar is not today's date (holiday or data not updated) the job writes nothing.
+## US (`setup-engine-us-job`, `MARKET=US`)
 
-Environment: `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `AUTOTRADE_START`; `DRY_RUN=1` and `FORCE_RUN=1` for testing.
+Same code, separate engine v4.1-US (`engine.decide_us`) on `us_stocks_data.shariah_stocks`, benchmark SPY,
+run at 07:00 MYT Tue–Sat (`setup-engine-us-trigger`). ENTRY = Trend Template 7/7 + clean chart (ATR-relative tails/gaps) +
+market cap >= $10B + quiet volume; exit = stop 15% or the close of the 60th trading day. Tables: `us_stocks_data.setup_signals`,
+`autotrade_trades`, `autotrade_equity` (`alloc_rm` / `pnl_rm` hold USD there; `klci_close` holds SPY).
+In the 2023–2025 backtest it only slightly beat SPY, so judge it against SPY.
+
+If the latest benchmark bar is not today's date (holiday or data not updated) the job writes nothing.
+
+Environment: `MARKET` (MY / US), `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`, `AUTOTRADE_START`; `DRY_RUN=1` and `FORCE_RUN=1` for testing.
 Secrets are set on the Cloud Run job, never in this folder.
 
 Deploy (from this folder):

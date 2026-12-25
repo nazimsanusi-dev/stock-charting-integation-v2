@@ -5,8 +5,9 @@ import { api, type AutotradeData, type AutotradeTrade } from "@/lib/api";
 
 const pct = (v: number | null | undefined, digits = 1) =>
   v === null || v === undefined || isNaN(v) ? "–" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
+let CCY = "RM";
 const rm = (v: number | null | undefined) =>
-  v === null || v === undefined || isNaN(v) ? "–" : `RM${v.toLocaleString("en-MY", { maximumFractionDigits: 0 })}`;
+  v === null || v === undefined || isNaN(v) ? "–" : `${CCY}${v.toLocaleString("en-MY", { maximumFractionDigits: 0 })}`;
 const px = (v: number | null | undefined) => (v === null || v === undefined || isNaN(v) ? "–" : v.toFixed(3));
 const tone = (v: number | null | undefined) =>
   v === null || v === undefined || isNaN(v) || v === 0 ? "text-gray-500 dark:text-slate-400" : v > 0 ? "text-emerald-500" : "text-rose-500";
@@ -60,11 +61,11 @@ function EquityChart({ data, theme }: { data: AutotradeData; theme: "light" | "d
   return (
     <div>
       <div className="flex flex-wrap items-center gap-4 text-[11px] text-gray-500 dark:text-slate-400 mb-1">
-        <span className="inline-flex items-center gap-1.5"><span className="w-4 h-0.5 bg-[#26A69A] inline-block" /> Akaun model v4.1</span>
-        <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-slate-400 inline-block" /> KLCI (dinormalkan ke RM10k)</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-4 h-0.5 bg-[#26A69A] inline-block" /> Akaun model {data.summary.engine_version ?? "v4.1"}</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-4 border-t-2 border-dashed border-slate-400 inline-block" /> {data.summary.benchmark ?? "KLCI"} (dinormalkan ke {CCY}10k)</span>
         {hover && (
           <span className="ml-auto font-mono">
-            {hover.date} · Akaun {rm(hover.equity)} · KLCI {rm(hover.klci)}
+            {hover.date} · Akaun {rm(hover.equity)} · {data.summary.benchmark ?? "KLCI"} {rm(hover.klci)}
           </span>
         )}
       </div>
@@ -73,7 +74,7 @@ function EquityChart({ data, theme }: { data: AutotradeData; theme: "light" | "d
   );
 }
 
-function TradeTable({ rows, kind }: { rows: AutotradeTrade[]; kind: "open" | "closed" | "pending" }) {
+function TradeTable({ rows, kind, holdLabel, stopLabel }: { rows: AutotradeTrade[]; kind: "open" | "closed" | "pending"; holdLabel: string; stopLabel: string }) {
   if (rows.length === 0) {
     const empty = { open: "Tiada posisi terbuka.", closed: "Belum ada trade ditutup.", pending: "Tiada isyarat menunggu." }[kind];
     return <div className="px-4 py-6 text-sm text-gray-500 dark:text-slate-400">{empty}</div>;
@@ -95,7 +96,7 @@ function TradeTable({ rows, kind }: { rows: AutotradeTrade[]; kind: "open" | "cl
               <>
                 <th className="text-left py-2 px-3">Entry</th>
                 <th className="text-right py-2 px-3">Harga entry</th>
-                <th className="text-right py-2 px-3">Cut loss</th>
+                <th className="text-right py-2 px-3">{stopLabel}</th>
                 <th className="text-right py-2 px-3">{kind === "open" ? "Harga terkini" : "Harga keluar"}</th>
                 <th className="text-right py-2 px-3">{kind === "open" ? "Untung/rugi" : "Hasil"}</th>
                 <th className="text-right py-2 px-3">Hari</th>
@@ -134,7 +135,7 @@ function TradeTable({ rows, kind }: { rows: AutotradeTrade[]; kind: "open" | "cl
                     {kind === "open"
                       ? t.exit_pending
                         ? <span className="text-amber-600 dark:text-amber-400">Jual esok: tutup bawah EMA20</span>
-                        : <span className="text-gray-500 dark:text-slate-400">Pegang (atas EMA20)</span>
+                        : <span className="text-gray-500 dark:text-slate-400">{holdLabel}</span>
                       : <span className="text-gray-600 dark:text-slate-300 whitespace-nowrap">{t.exit_reason} · {t.exit_date}</span>}
                   </td>
                 </>
@@ -159,16 +160,39 @@ function Panel({ title, sub, children }: { title: string; sub?: string; children
   );
 }
 
-export function AutotradePage({ theme = "dark" }: { theme?: "light" | "dark" }) {
+const MARKET_COPY = {
+  MY: {
+    title: "🤖 Autotrade Monitoring",
+    rules: "Paper trading automatik enjin v4.1: entry v4 (breakout bervolume dekat paras tertinggi), cut loss 5%, keluar bila harga tutup bawah EMA20.",
+    schedule: "Dikemas kini setiap hari dagangan Bursa pukul 7 malam.",
+    open: "Cut loss 5% bawah harga entry. Jual pada harga buka esok bila harga tutup bawah EMA20.",
+    hold: "Pegang (atas EMA20)",
+    streak: "biasa sehingga 15–18 dalam backtest",
+    stop: "Cut loss",
+  },
+  US: {
+    title: "🇺🇸 Autotrade Monitoring (US)",
+    rules: "Paper trading automatik enjin v4.1-US: saham shariah US dalam uptrend (Trend Template 7/7), saham besar (≥ $10B), carta bersih dan volume reda. Stop 15%, jual selepas 60 hari dagangan.",
+    schedule: "Dikemas kini selepas pasaran US tutup, pukul 7 pagi waktu Malaysia (Selasa–Sabtu).",
+    open: "Stop 15% bawah harga entry. Dijual pada harga tutup hari dagangan ke-60.",
+    hold: "Pegang sehingga hari ke-60",
+    streak: "backtest: ~53% trade menang",
+    stop: "Stop",
+  },
+} as const;
+
+export function AutotradePage({ theme = "dark", market = "MY" }: { theme?: "light" | "dark"; market?: "MY" | "US" }) {
+  const copy = MARKET_COPY[market];
+  CCY = market === "US" ? "$" : "RM";
   const [data, setData] = useState<AutotradeData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
   const load = () => {
     setLoading(true); setError(null);
-    api.autotrade().then(setData).catch((e) => setError(String(e?.message ?? e))).finally(() => setLoading(false));
+    api.autotrade(market).then(setData).catch((e) => setError(String(e?.message ?? e))).finally(() => setLoading(false));
   };
-  useEffect(load, []);
+  useEffect(load, [market]);
 
   const groups = useMemo(() => {
     const t = data?.trades ?? [];
@@ -195,10 +219,9 @@ export function AutotradePage({ theme = "dark" }: { theme?: "light" | "dark" }) 
     <div className="w-full space-y-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">🤖 Autotrade Monitoring</h2>
+          <h2 className="text-lg font-bold text-gray-900 dark:text-gray-100">{copy.title}</h2>
           <p className="text-xs text-gray-500 dark:text-slate-400 mt-0.5">
-            Paper trading automatik enjin v4.1: entry v4 (breakout bervolume dekat paras tertinggi), cut loss 5%, keluar bila harga tutup bawah EMA20.
-            Akaun model RM{s.capital.toLocaleString()} dengan 5 slot. Dikemas kini setiap hari dagangan pukul 7 malam.
+            {copy.rules} Akaun model {CCY}{s.capital.toLocaleString()} dengan 5 slot. {copy.schedule}
           </p>
         </div>
         <div className="text-right text-[11px] text-gray-500 dark:text-slate-400">
@@ -210,43 +233,43 @@ export function AutotradePage({ theme = "dark" }: { theme?: "light" | "dark" }) 
 
       {notStarted && (
         <div className="rounded-xl border border-amber-400/40 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-300">
-          Paper trading bermula pada <strong>{s.start_date}</strong>. Sehingga itu enjin hanya melabel saham setiap hari (lihat dropdown Setup v4.1 dalam EMA Screener).
+          Paper trading bermula pada <strong>{s.start_date}</strong>. Sehingga itu enjin hanya melabel saham setiap hari (lihat dropdown Setup dalam EMA Screener {market === "US" ? "US" : "Bursa"}).
           Isyarat ENTRY pertama selepas tarikh itu akan dibeli pada harga buka hari berikutnya dan muncul di sini.
         </div>
       )}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Kpi label="Ekuiti akaun model" value={rm(s.equity)} sub={`${pct(s.total_return)} sejak mula · KLCI ${pct(s.klci_return)}`} valueClass={tone(s.total_return)} />
+        <Kpi label="Ekuiti akaun model" value={rm(s.equity)} sub={`${pct(s.total_return)} sejak mula · ${s.benchmark ?? "KLCI"} ${pct(s.klci_return)}`} valueClass={tone(s.total_return)} />
         <Kpi label="Kadar menang" value={s.win_rate == null ? "–" : `${(s.win_rate * 100).toFixed(0)}%`} sub={`Backtest: ${(b.win_rate * 100).toFixed(0)}%`} />
         <Kpi label="Purata menang / rugi" value={`${pct(s.avg_win)} / ${pct(s.avg_loss)}`} sub={`Backtest: ${pct(b.avg_win)} / ${pct(b.avg_loss)}`} />
         <Kpi label="Purata setiap trade" value={pct(s.avg_ret, 2)} sub={`Backtest: ${pct(b.avg_ret, 1)} · ${s.avg_days == null ? "–" : s.avg_days.toFixed(0)} hari dipegang`} valueClass={tone(s.avg_ret)} />
         <Kpi label="Drawdown maksimum" value={pct(s.max_drawdown)} sub="Dari puncak ekuiti akaun model" valueClass={s.max_drawdown < 0 ? "text-rose-500" : ""} />
         <Kpi label="Trade" value={`${s.closed} ditutup`} sub={`${s.open} terbuka · ${s.pending} menunggu beli`} />
-        <Kpi label="Rugi berturut" value={`${s.current_losing_streak} sekarang`} sub={`Terpanjang ${s.longest_losing_streak} · biasa sehingga 15–18 dalam backtest`} />
+        <Kpi label="Rugi berturut" value={`${s.current_losing_streak} sekarang`} sub={`Terpanjang ${s.longest_losing_streak} · ${copy.streak}`} />
         <Kpi label="Terbaik / terburuk" value={`${pct(s.best, 0)} / ${pct(s.worst, 0)}`} sub="Satu trade" />
       </div>
 
-      <Panel title="Lengkung ekuiti" sub="Akaun model RM10k berbanding KLCI pada skala yang sama. Untung dilabur semula.">
+      <Panel title="Lengkung ekuiti" sub={`Akaun model ${CCY}10k berbanding ${s.benchmark ?? "KLCI"} pada skala yang sama. Untung dilabur semula.`}>
         <EquityChart data={data} theme={theme} />
       </Panel>
 
-      <Panel title={`Posisi terbuka (${groups.open.length})`} sub="Cut loss 5% bawah harga entry. Jual pada harga buka esok bila harga tutup bawah EMA20.">
-        <TradeTable rows={groups.open} kind="open" />
+      <Panel title={`Posisi terbuka (${groups.open.length})`} sub={copy.open}>
+        <TradeTable rows={groups.open} kind="open" holdLabel={copy.hold} stopLabel={copy.stop} />
       </Panel>
 
       {groups.pending.length > 0 && (
         <Panel title={`Menunggu beli (${groups.pending.length})`} sub="Isyarat ENTRY hari ini.">
-          <TradeTable rows={groups.pending} kind="pending" />
+          <TradeTable rows={groups.pending} kind="pending" holdLabel={copy.hold} stopLabel={copy.stop} />
         </Panel>
       )}
 
       <Panel title={`Trade ditutup (${groups.closed.length})`}>
-        <TradeTable rows={groups.closed} kind="closed" />
+        <TradeTable rows={groups.closed} kind="closed" holdLabel={copy.hold} stopLabel={copy.stop} />
       </Panel>
 
       <p className="text-[11px] text-gray-500 dark:text-slate-400">
         Paper trading: tiada wang sebenar, tanpa fee, spread dan slippage. Bandingkan dengan backtest 2023–2025 untuk menilai sama ada enjin berprestasi seperti dijangka;
-        elakkan menukar peraturan sebelum ~50 trade. Analisis sistem, bukan nasihat pelaburan.
+        elakkan menukar peraturan sebelum ~50 trade.{market === "US" ? " Nota: dalam backtest, enjin US hanya sedikit mengatasi SPY; ukur prestasi berbanding SPY, bukan berbanding sifar." : ""} Analisis sistem, bukan nasihat pelaburan.
       </p>
     </div>
   );

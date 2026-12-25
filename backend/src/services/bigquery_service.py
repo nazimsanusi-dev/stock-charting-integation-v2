@@ -268,6 +268,23 @@ class BigQueryService:
             if market.upper() == "US":
                 join_sql = (
                     "INNER JOIN `etl-stock-screener-bursa.us_stocks_data.ema_bullish_detector` ema ON TRIM(s.id) = TRIM(ema.id)"
+                    # Label enjin v4.1-US terkini
+                    " LEFT JOIN (SELECT code, decision, score, setup, reason, pivot, cut_loss, signal_date"
+                    " FROM `etl-stock-screener-bursa.us_stocks_data.setup_signals`"
+                    " WHERE signal_date = (SELECT MAX(signal_date) FROM `etl-stock-screener-bursa.us_stocks_data.setup_signals`)) sig"
+                    " ON TRIM(s.id) = sig.code"
+                    if ema_bullish
+                    else ""
+                )
+                us_setup_cols = (
+                    """,
+                        sig.decision AS Setup_Decision,
+                        SAFE_CAST(sig.score AS INT64) AS Setup_Score,
+                        sig.setup AS Setup_Name,
+                        sig.reason AS Setup_Reason,
+                        SAFE_CAST(sig.pivot AS FLOAT64) AS Setup_Pivot,
+                        SAFE_CAST(sig.cut_loss AS FLOAT64) AS Setup_Cut_Loss,
+                        CAST(sig.signal_date AS STRING) AS Setup_Date"""
                     if ema_bullish
                     else ""
                 )
@@ -303,7 +320,7 @@ class BigQueryService:
                         TRIM(s.sector) AS Scraped_Sector, 
                         TRIM(s.industry) AS Scraped_Subsector,
                         s.marketCapClassification,
-                        s.analyst_recommendation_weighted_avg AS recommendation
+                        s.analyst_recommendation_weighted_avg AS recommendation{us_setup_cols}
                     FROM `etl-stock-screener-bursa.us_stocks_data.shariah_stocks` s
                     {join_sql}
                     {where_sql}
@@ -452,9 +469,10 @@ class BigQueryService:
 
         return row_data
 
-    async def get_autotrade(self):
-        """Buku paper trading enjin v4.1: semua trade dan lengkung ekuiti akaun model."""
-        base = f"{self.project_id}.{self.dataset_id}"
+    async def get_autotrade(self, market: str = "MY"):
+        """Buku paper trading enjin v4.1 (MY) atau v4.1-US (US): semua trade dan lengkung ekuiti akaun model."""
+        dataset = "us_stocks_data" if market.upper() == "US" else self.dataset_id
+        base = f"{self.project_id}.{dataset}"
         trades = await self._execute_query(f"""
             SELECT trade_id, code, name, subsector, status, CAST(signal_date AS STRING) AS signal_date,
                    score, CAST(entry_date AS STRING) AS entry_date, entry_price, cut_loss, exit_pending,

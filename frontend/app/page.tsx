@@ -26,7 +26,7 @@ import type {
 } from "@/lib/types";
 
 export interface ExtendedSidebarParams extends SidebarParams {
-  activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector" | "commodity" | "autotrade";
+  activeTab?: "subsector" | "sheets" | "monitoring" | "us_subsector" | "commodity" | "autotrade" | "autotrade_us";
 }
 
 // Seksyen papan pemuka. Keadaan buka/tutup diingat dalam localStorage.
@@ -524,7 +524,9 @@ export default function Home() {
         ) : activeTab === "commodity" ? (
           <CommodityPage theme={params.theme} />
         ) : activeTab === "autotrade" ? (
-          <AutotradePage theme={params.theme} />
+          <AutotradePage key="MY" theme={params.theme} market="MY" />
+        ) : activeTab === "autotrade_us" ? (
+          <AutotradePage key="US" theme={params.theme} market="US" />
         ) : (
           /* ================================================================
               SECONDARY TAB: GOOGLE SHEETS & MONITORING TRACKER

@@ -40,7 +40,7 @@ function SetupBadge({ decision, compact = false }: { decision?: string | null; c
   const label = compact ? (decision === "ENTRY" ? "E" : decision === "MONITOR" ? "M" : "–") : decision;
   return (
     <span
-      title={`Enjin v4.1: ${decision}`}
+      title={`Label enjin: ${decision}`}
       className={`inline-flex items-center justify-center mr-1.5 px-1 rounded border text-[9px] font-bold align-middle ${compact ? "min-w-[16px]" : "py-0.5"} ${SETUP_STYLE[decision] ?? SETUP_STYLE.IGNORE}`}
     >
       {label}
@@ -451,7 +451,7 @@ export function SubsectorStocksTable({
       setCurrentPage(1);
       setGridPage(1);
       if (data && data.length > 0) {
-        const useSetup = emaBullish && targetMarket !== "US";
+        const useSetup = emaBullish;
         setSelectedStock(useSetup ? data.find((d) => matchesSetupFilter(d, setupFilter)) ?? data[0] : data[0]);
       } else {
         setSelectedStock(null);
@@ -540,7 +540,7 @@ export function SubsectorStocksTable({
   // 2. Susun Data secara Dinamik
   const sortedStocks = useMemo(() => {
     if (!isStocksForMarket || !stocks || stocks.length === 0) return [];
-    const useSetup = isEmaBullish && market !== "US";
+    const useSetup = isEmaBullish;
     const visible = useSetup ? stocks.filter((s) => matchesSetupFilter(s, setupFilter)) : stocks;
     return [...visible].sort((a: any, b: any) => {
       let aVal = a[sortField];
@@ -566,7 +566,7 @@ export function SubsectorStocksTable({
 
   const setupCounts = useMemo(() => {
     const c = { ENTRY: 0, MONITOR: 0, IGNORE: 0, NONE: 0 };
-    if (!isEmaBullish || market === "US" || !isStocksForMarket) return c;
+    if (!isEmaBullish || !isStocksForMarket) return c;
     for (const s of stocks) {
       const d = s.Setup_Decision;
       if (d === "ENTRY" || d === "MONITOR" || d === "IGNORE") c[d] += 1;
@@ -786,9 +786,9 @@ export function SubsectorStocksTable({
           </button>
 
           {/* ⭐ Penapis label enjin v4.1 (muncul bila EMA Screener aktif) */}
-          {isEmaBullish && market !== "US" && (
-            <label className="inline-flex items-center gap-1.5 text-xs" title={setupDate ? `Label enjin v4.1 bertarikh ${setupDate}` : "Label enjin v4.1"}>
-              <span className="text-gray-500 dark:text-slate-400 font-medium">Setup v4.1:</span>
+          {isEmaBullish && (
+            <label className="inline-flex items-center gap-1.5 text-xs" title={`Label enjin ${market === "US" ? "v4.1-US" : "v4.1"}${setupDate ? ` bertarikh ${setupDate}` : ""}`}>
+              <span className="text-gray-500 dark:text-slate-400 font-medium">{market === "US" ? "Setup v4.1-US:" : "Setup v4.1:"}</span>
               <select
                 id="setup-filter"
                 value={setupFilter}
@@ -1396,7 +1396,7 @@ export function SubsectorStocksTable({
                         renderRecommendationBadge(selectedStock.recommendation)
                       )}
                     </div>
-                    {isEmaBullish && market !== "US" && selectedStock.Setup_Decision && (
+                    {isEmaBullish && selectedStock.Setup_Decision && (
                       <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-gray-600 dark:text-slate-300">
                         <SetupBadge decision={selectedStock.Setup_Decision} />
                         {selectedStock.Setup_Score != null && <span>Skor <strong>{selectedStock.Setup_Score}</strong></span>}
@@ -1404,7 +1404,7 @@ export function SubsectorStocksTable({
                           <span>Pivot <strong className="font-mono">{Number(selectedStock.Setup_Pivot).toFixed(3)}</strong></span>
                         )}
                         {selectedStock.Setup_Cut_Loss != null && selectedStock.Setup_Decision !== "IGNORE" && (
-                          <span>Cut loss 5% <strong className="font-mono text-rose-500">{Number(selectedStock.Setup_Cut_Loss).toFixed(3)}</strong></span>
+                          <span>{market === "US" ? "Stop 15%" : "Cut loss 5%"} <strong className="font-mono text-rose-500">{Number(selectedStock.Setup_Cut_Loss).toFixed(3)}</strong></span>
                         )}
                         {selectedStock.Setup_Reason && <span className="basis-full text-gray-500 dark:text-slate-400">{selectedStock.Setup_Reason}</span>}
                       </div>

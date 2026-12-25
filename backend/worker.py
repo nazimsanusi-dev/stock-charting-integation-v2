@@ -148,6 +148,9 @@ AUTOTRADE_START = "2027-01-01"
 # Jangkaan dari backtest 2023–2025 (v4 entry + cut loss 5% + keluar bawah EMA20)
 AUTOTRADE_BACKTEST = {"win_rate": 0.32, "avg_win": 0.154, "avg_loss": -0.042,
                       "avg_ret": 0.020, "avg_days": 15.3}
+# Enjin v4.1-US: backtest 2023–2025 (stop 15%, jual selepas 60 hari dagangan)
+AUTOTRADE_BACKTEST_US = {"win_rate": 0.535, "avg_win": 0.165, "avg_loss": -0.108,
+                         "avg_ret": 0.038, "avg_days": 52.6}
 
 
 def _num(v, cast=float):
@@ -157,7 +160,7 @@ def _num(v, cast=float):
     return None
 
 
-def _autotrade_payload(trades: list, equity: list, latest: dict) -> dict:
+def _autotrade_payload(trades: list, equity: list, latest: dict, market: str = "MY") -> dict:
   """Ringkasan prestasi buku paper trading v4.1 (dikira di sini supaya
   frontend hanya memaparkan)."""
   for t in trades:
@@ -195,6 +198,10 @@ def _autotrade_payload(trades: list, equity: list, latest: dict) -> dict:
     klci_ret = equity[-1]["klci_close"] / equity[0]["klci_close"] - 1
   avg = lambda xs: (sum(xs) / len(xs)) if xs else None
   summary = {
+      "market": "US" if market == "US" else "MY",
+      "engine_version": "v4.1-US" if market == "US" else "v4.1",
+      "currency": "USD" if market == "US" else "MYR",
+      "benchmark": "SPY" if market == "US" else "KLCI",
       "start_date": AUTOTRADE_START,
       "capital": AUTOTRADE_CAPITAL,
       "equity": last_eq,
@@ -218,7 +225,8 @@ def _autotrade_payload(trades: list, equity: list, latest: dict) -> dict:
       "today_entry": _num(latest.get("entry"), int),
       "today_monitor": _num(latest.get("monitor"), int),
   }
-  return {"summary": summary, "backtest": AUTOTRADE_BACKTEST, "trades": trades, "equity": equity}
+  backtest = AUTOTRADE_BACKTEST_US if market == "US" else AUTOTRADE_BACKTEST
+  return {"summary": summary, "backtest": backtest, "trades": trades, "equity": equity}
 
 
 async def _get_bq_service(env):
@@ -371,8 +379,8 @@ async def _route(request, env):
   if path == "/api/autotrade":
     try:
       bq = await _get_bq_service(env)
-      trades, equity, latest = await bq.get_autotrade()
-      return _json(_autotrade_payload(trades, equity, latest), cache_seconds=300)
+      trades, equity, latest = await bq.get_autotrade(market)
+      return _json(_autotrade_payload(trades, equity, latest, market), cache_seconds=300)
     except Exception:
       return _server_error()
 

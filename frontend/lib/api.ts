@@ -66,6 +66,10 @@ export interface AutotradeTrade {
 
 export interface AutotradeData {
   summary: {
+    market?: "MY" | "US";
+    engine_version?: string;
+    currency?: "MYR" | "USD";
+    benchmark?: string;
     start_date: string;
     capital: number;
     equity: number;
@@ -255,8 +259,8 @@ export const api = {
   },
 
   // GET /api/autotrade  (buku paper trading enjin v4.1)
-  async autotrade(): Promise<AutotradeData> {
-    return apiFetch<AutotradeData>("/api/autotrade");
+  async autotrade(market: "MY" | "US" = "MY"): Promise<AutotradeData> {
+    return apiFetch<AutotradeData>(`/api/autotrade?market=${market === "US" ? "US" : "MY"}`);
   },
 
   // GET /api/commodity/news?topic=...

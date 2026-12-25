@@ -45,6 +45,14 @@ class AutotradeSummaryTest(unittest.TestCase):
         self.assertAlmostEqual(s["max_drawdown"], -0.01)
         self.assertAlmostEqual(s["klci_return"], 0.02)
 
+    def test_us_market_uses_us_backtest(self):
+        out = worker._autotrade_payload([], [], {}, "US")
+        self.assertEqual(out["summary"]["market"], "US")
+        self.assertEqual(out["summary"]["currency"], "USD")
+        self.assertEqual(out["summary"]["benchmark"], "SPY")
+        self.assertAlmostEqual(out["backtest"]["avg_days"], 52.6)
+        self.assertEqual(worker._autotrade_payload([], [], {})["summary"]["benchmark"], "KLCI")
+
 
 if __name__ == "__main__":
     unittest.main()
