@@ -266,7 +266,8 @@ US_MIN_DOLLAR_VOL = 1_000_000   # median daily dollar volume, 20 days
 US_MIN_PRICE = 5.0
 US_MIN_MCAP_M = 10_000          # USD millions: ENTRY only for large caps (small caps lagged SPY in the backtest)
 US_MAX_TAILS_ATR = 1            # <= 1 day in 40 with a wick > 1.5x ATR
-US_MAX_GAPS_ATR = 1             # <= 1 gap > 2x ATR in 60 days
+US_MAX_GAPS_ATR = 1             # <= 1 gap > 2x ATR in 60 days for ENTRY
+US_MAX_GAPS_MONITOR = 2         # MONITOR tolerates 2 (earnings gaps are common in the US; backtest 2026-12-29)
 US_MAX_VOL_RATIO = 0.9          # 10-day volume <= 0.9x the 50-day average (quiet, not chased)
 US_STOP = 0.15                  # safety stop 15% below entry
 US_HOLD_DAYS = 60               # time exit: sell at the close of the 60th trading day
@@ -290,11 +291,14 @@ def decide_us(r):
     if pd.isna(r.close) or r.bars < 200:
         return "IGNORE", "Data < 200 hari", np.nan, "", np.nan, np.nan
     fails = []
+    # "Awal Stage 2": Trend Template 6/7 where only SMA150>SMA200 fails (long-term trend still turning up)
+    early = r.tt_pass == 6 and str(r.tt_fail).strip() == "SMA150>SMA200"
+    gaps2 = r.gaps_atr_60 == US_MAX_GAPS_MONITOR
     if r.med_value_20d < US_MIN_DOLLAR_VOL: fails.append(f"Tidak cair (median ${r.med_value_20d/1e6:,.2f}j/hari)")
     if r.close < US_MIN_PRICE: fails.append("Harga < $5")
-    if r.tt_pass < 7: fails.append(f"Trend Template {int(r.tt_pass)}/7 (gagal: {r.tt_fail})")
+    if r.tt_pass < 7 and not early: fails.append(f"Trend Template {int(r.tt_pass)}/7 (gagal: {r.tt_fail})")
     if r.tails_atr_40 > US_MAX_TAILS_ATR: fails.append(f"Ekor panjang ({int(r.tails_atr_40)} hari dalam 40)")
-    if r.gaps_atr_60 > US_MAX_GAPS_ATR: fails.append(f"Harga melompat ({int(r.gaps_atr_60)} gap besar dalam 60 hari)")
+    if r.gaps_atr_60 > US_MAX_GAPS_MONITOR: fails.append(f"Harga melompat ({int(r.gaps_atr_60)} gap besar dalam 60 hari)")
     mcap = r.get("mcap")
     big = mcap is not None and not pd.isna(mcap) and float(mcap) >= US_MIN_MCAP_M
     quiet = r.vol_dryup <= US_MAX_VOL_RATIO
@@ -302,6 +306,12 @@ def decide_us(r):
     score = int(max(0, min(100, round(40 + 20 * big + 15 * quiet + 15 * rs + 10 * max(0, 1 + r.pct_from_52w_high / 0.25) - 30 * bool(fails)))))
     if fails:
         return "IGNORE", "; ".join(fails), score, "", r.pivot, np.nan
+    if early:
+        size = "saham besar" if big else "saham kecil"
+        return "MONITOR", (f"Awal Stage 2 ({size}): trend pendek kukuh, SMA150 belum atas SMA200; dalam backtest kumpulan ini "
+                           "mengatasi SPY secara purata tetapi tidak setiap tahun"), score, "Awal Stage 2", r.pivot, np.nan
+    if gaps2:
+        return "MONITOR", "Trend 7/7 tetapi 2 gap besar dalam 60 hari (biasanya selepas keputusan suku tahunan); tunggu carta lebih tenang", score, "Gap selepas keputusan", r.pivot, np.nan
     if big and quiet:
         return "ENTRY", "Trend sihat, saham besar, carta bersih, volume reda; pegang 60 hari, stop 15%", score, "Uptrend besar + volume kering (v4.1-US)", r.pivot, np.nan
     if not big:
