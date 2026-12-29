@@ -37,6 +37,7 @@ from google.api_core.exceptions import NotFound
 from google.cloud import bigquery
 
 import engine as E
+import rotation as ROT
 
 PROJECT_ID = "etl-stock-screener-bursa"
 MARKET = os.environ.get("MARKET", "MY").upper()
@@ -47,6 +48,9 @@ T_EMA = f"{PROJECT_ID}.{DATASET}.ema_bullish_detector"
 T_SIGNALS = f"{PROJECT_ID}.{DATASET}.setup_signals"
 T_TRADES = f"{PROJECT_ID}.{DATASET}.autotrade_trades"
 T_EQUITY = f"{PROJECT_ID}.{DATASET}.autotrade_equity"
+T_SUB_OHLC = f"{PROJECT_ID}.{DATASET}.{'us_subsector_ohlc' if US else 'subsector_ohlc'}"
+T_SUB_RANKS = f"{PROJECT_ID}.{DATASET}.{'us_subsector_ranks' if US else 'subsector_ranks'}"
+T_ROTATION = f"{PROJECT_ID}.{DATASET}.subsector_rotation"
 
 ENGINE_VERSION = "v4.1-US" if US else "v4.1"
 BENCHMARK = "SPY" if US else "^KLSE"
@@ -125,6 +129,13 @@ EQUITY_SCHEMA = [
     bigquery.SchemaField("klci_close", "FLOAT64"),
     bigquery.SchemaField("updated_at", "TIMESTAMP"),
 ]
+
+ROTATION_SCHEMA = [bigquery.SchemaField(n, t) for n, t in (
+    ("date", "DATE"), ("subsector_id", "STRING"), ("subsector_name", "STRING"), ("score_calc", "INT64"), ("rank_calc", "INT64"),
+    ("rank_1w", "INT64"), ("rank_4w", "INT64"), ("delta_1w", "INT64"), ("delta_4w", "INT64"), ("rs_ratio", "FLOAT64"),
+    ("rs_mom", "FLOAT64"), ("quadrant", "STRING"), ("quadrant_1w", "STRING"), ("ret_1m", "FLOAT64"), ("ret_3m", "FLOAT64"),
+    ("ret_6m", "FLOAT64"), ("accel", "FLOAT64"), ("tail_json", "STRING"), ("rank_hist_json", "STRING"), ("n_stocks", "INT64"),
+    ("pct_above_ema50", "FLOAT64"), ("pct_above_sma200", "FLOAT64"), ("pct_near_high", "FLOAT64"), ("n_entry", "INT64"), ("n_monitor", "INT64"))]
 
 if os.environ.get("BQ_ACCESS_TOKEN"):  # local testing with `gcloud auth print-access-token`
     from google.oauth2.credentials import Credentials
@@ -461,7 +472,18 @@ def main() -> int:
     else:
         log.info("Paper trading bermula %s; hari ini hanya label ditulis.", START_DATE)
 
+    rot = None
+    try:
+        ohlc = client.query(f"SELECT CAST(subsector_id AS STRING) AS subsector_id, CAST(date AS STRING) AS date, close FROM `{T_SUB_OHLC}`").to_dataframe()
+        names = dict(client.query(f"SELECT CAST(subsector_id AS STRING) AS id, TRIM(subsector_name) AS name FROM `{T_SUB_RANKS}`").to_dataframe().values)
+        rot = coerce(ROT.rotation_frame(ohlc, names, kl, labels), ROTATION_SCHEMA)
+        log.info("Rotation: %d subsektor | %s", len(rot), rot.quadrant.value_counts().to_dict())
+    except Exception:
+        log.exception("Pengiraan rotation gagal; label dan autotrade diteruskan")
+
     if DRY_RUN:
+        if rot is not None:
+            print(rot.sort_values("rank_calc")[["subsector_name", "score_calc", "rank_calc", "delta_1w", "delta_4w", "quadrant", "rs_ratio", "rs_mom", "ret_1m", "accel", "pct_above_ema50", "n_entry", "n_monitor"]].head(15).to_string())
         print(sig[sig.decision != "IGNORE"].sort_values(["decision", "score"]).to_string())
         print(trades.tail(20).to_string()); print(eq)
     else:
@@ -472,7 +494,9 @@ def main() -> int:
             eqt = eqt[pd.to_datetime(eqt.date).dt.date != run_day.date()]
             eqt = pd.concat([eqt, pd.DataFrame([eq])], ignore_index=True).sort_values("date")
             write_truncate(coerce(eqt, EQUITY_SCHEMA), T_EQUITY, EQUITY_SCHEMA)
-        log.info("Ditulis: %d label, %d trade", len(sig), len(trades))
+        if rot is not None and len(rot):
+            write_truncate(rot, T_ROTATION, ROTATION_SCHEMA)
+        log.info("Ditulis: %d label, %d trade, %d rotation", len(sig), len(trades), 0 if rot is None else len(rot))
     msg = telegram_message(labels, events, run_day.date(), eq)
     if msg:
         send_telegram(msg)

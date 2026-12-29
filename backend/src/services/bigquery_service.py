@@ -469,6 +469,17 @@ class BigQueryService:
 
         return row_data
 
+    async def get_subsector_rotation(self, market: str = "MY"):
+        """Snapshot rotation + breadth subsektor (ditulis oleh job enjin harian)."""
+        dataset = "us_stocks_data" if market.upper() == "US" else self.dataset_id
+        return await self._execute_query(f"""
+            SELECT CAST(date AS STRING) AS date, subsector_id, subsector_name, score_calc, rank_calc, rank_1w, rank_4w,
+                   delta_1w, delta_4w, rs_ratio, rs_mom, quadrant, quadrant_1w, ret_1m, ret_3m, ret_6m, accel,
+                   tail_json, rank_hist_json, n_stocks, pct_above_ema50, pct_above_sma200, pct_near_high, n_entry, n_monitor
+            FROM `{self.project_id}.{dataset}.subsector_rotation`
+            ORDER BY rank_calc
+        """) or []
+
     async def get_autotrade(self, market: str = "MY"):
         """Buku paper trading enjin v4.1 (MY) atau v4.1-US (US): semua trade dan lengkung ekuiti akaun model."""
         dataset = "us_stocks_data" if market.upper() == "US" else self.dataset_id

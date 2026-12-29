@@ -8,6 +8,7 @@ import type {
   SubsectorHeatmapItem,
   SubsectorStockItem,
   AddMonitoringPayload,
+  SubsectorRotationRow,
 } from "./types";
 
 export type MarketType = "MY" | "US";
@@ -256,6 +257,12 @@ export const api = {
   async commodityCpo(interval: "1d" | "1wk" = "1d"): Promise<CommodityChartData> {
     const query = new URLSearchParams({ interval: interval === "1wk" ? "1wk" : "1d" });
     return apiFetch<CommodityChartData>(`/api/commodity/cpo?${query.toString()}`);
+  },
+
+  // GET /api/subsector-rotation?market=MY|US  (rotation RRG + breadth, dari job enjin harian)
+  async subsectorRotation(market: "MY" | "US" = "MY"): Promise<SubsectorRotationRow[]> {
+    const data = await apiFetch<{ rows?: SubsectorRotationRow[] }>(`/api/subsector-rotation?market=${market === "US" ? "US" : "MY"}`);
+    return data.rows ?? [];
   },
 
   // GET /api/autotrade  (buku paper trading enjin v4.1)

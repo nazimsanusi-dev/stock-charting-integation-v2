@@ -54,5 +54,19 @@ class AutotradeSummaryTest(unittest.TestCase):
         self.assertEqual(worker._autotrade_payload([], [], {})["summary"]["benchmark"], "KLCI")
 
 
+class RotationRowsTest(unittest.TestCase):
+    def test_parses_numbers_and_json(self):
+        rows = worker._rotation_rows([{"subsector_name": "Banking", "rank_calc": "3", "delta_4w": "-2", "rs_ratio": "101.5",
+                                        "tail_json": "[[99.1, 100.2], [100.4, 101.0]]", "rank_hist_json": "bad", "n_entry": None}])
+        r = rows[0]
+        self.assertEqual(r["rank_calc"], 3)
+        self.assertEqual(r["delta_4w"], -2)
+        self.assertAlmostEqual(r["rs_ratio"], 101.5)
+        self.assertEqual(r["tail"], [[99.1, 100.2], [100.4, 101.0]])
+        self.assertEqual(r["rank_hist"], [])
+        self.assertIsNone(r["n_entry"])
+        self.assertNotIn("tail_json", r)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -55,10 +55,14 @@ function ScoreCell({ score }: { score?: number | string | null }) {
   return <span className={cls}>{Math.round(n)}</span>;
 }
 
+interface FocusRequest { name: string; nonce: number }
+
 interface Props {
   subsectors: SubsectorRank[];
   theme?: "dark" | "light";
   market?: MarketType;
+  // Permintaan dari Ranking / Rotation: tapis senarai ke subsektor ini (nonce baru = permintaan baru)
+  focusSubsector?: FocusRequest | null;
 }
 
 // Konfigurasi carta paparan penuh (Split View)
@@ -397,8 +401,12 @@ export function SubsectorStocksTable({
   subsectors,
   theme = "dark",
   market = "MY",
+  focusSubsector = null,
 }: Props) {
   const [selectedSubsector, setSelectedSubsector] = useState<string>("");
+  // Subsektor yang diminta semasa komponen mula dibuka (efek reset #2 akan menggunakannya)
+  const mountFocusRef = useRef<string>(focusSubsector?.name ?? "");
+  const lastFocusNonceRef = useRef<number | null>(focusSubsector?.nonce ?? null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [minPrice, setMinPrice] = useState<string>(market === "US" ? "1.0" : "0.3");
   const [isEmaBullish, setIsEmaBullish] = useState<boolean>(false);
@@ -476,7 +484,9 @@ export function SubsectorStocksTable({
   //    nilai baharu terus, bukan nilai penapis pasaran sebelumnya
   useEffect(() => {
     const defaultMinPrice = market === "US" ? "1.0" : "0.3";
-    setSelectedSubsector("");
+    const initialSub = mountFocusRef.current;
+    mountFocusRef.current = "";
+    setSelectedSubsector(initialSub);
     setSearchQuery("");
     setMinPrice(defaultMinPrice);
     setIsEmaBullish(false);
@@ -484,8 +494,15 @@ export function SubsectorStocksTable({
     // kod MY sebagai ticker US (atau sebaliknya) sementara menunggu data baharu
     setStocks([]);
     setSelectedStock(null);
-    loadStocks("", "", defaultMinPrice, false, market);
+    loadStocks(initialSub, "", defaultMinPrice, false, market);
   }, [market]);
+
+  // 2b. Permintaan fokus baru dari Ranking / Rotation semasa komponen dah terbuka
+  useEffect(() => {
+    if (!focusSubsector || focusSubsector.nonce === lastFocusNonceRef.current) return;
+    lastFocusNonceRef.current = focusSubsector.nonce;
+    setSelectedSubsector(focusSubsector.name);
+  }, [focusSubsector?.nonce]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 3. Auto Trigger bila Subsector / Filter EMA berubah (bukan semasa mula:
   //    efek #2 dah muatkan)

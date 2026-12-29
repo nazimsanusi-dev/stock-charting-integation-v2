@@ -2,7 +2,8 @@
 
 import { useState, useEffect, useMemo } from "react";
 import { api, MarketType } from "@/lib/api";
-import type { SubsectorRank, ChartData, IndicatorData } from "@/lib/types";
+import type { SubsectorRank, ChartData, IndicatorData, SubsectorRotationRow } from "@/lib/types";
+import { quadrantMeta } from "@/lib/rotation";
 import dynamic from "next/dynamic";
 
 const StockChart = dynamic(
@@ -21,6 +22,10 @@ interface Props {
   data: SubsectorRank[];
   theme?: "light" | "dark";
   market?: MarketType;
+  // Rotation + breadth (dari job enjin harian), dipadankan ikut nama subsektor
+  rotation?: SubsectorRotationRow[];
+  // Klik bilangan ENTRY/MONITOR: tapis senarai saham ke subsektor itu
+  onFocusSubsector?: (name: string) => void;
 }
 
 type SortField =
@@ -31,7 +36,11 @@ type SortField =
   | "return_5d"
   | "return_20d"
   | "close_index"
-  | "num_stocks";
+  | "num_stocks"
+  | "delta_4w"
+  | "quadrant_order"
+  | "pct_above_ema50"
+  | "setup_n";
 
 type SortDirection = "asc" | "desc";
 
@@ -155,7 +164,13 @@ function computeClientIndicators(ohlcv: any[]): IndicatorData {
   } as unknown as IndicatorData;
 }
 
-export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
+export function RankingTable({ data, theme = "dark", market = "MY", rotation = [], onFocusSubsector }: Props) {
+  const rotByName = useMemo(() => {
+    const m = new Map<string, SubsectorRotationRow>();
+    for (const r of rotation) m.set((r.subsector_name || "").trim(), r);
+    return m;
+  }, [rotation]);
+  const hasRotation = rotation.length > 0;
   const [selectedSubsector, setSelectedSubsector] = useState<SubsectorRank | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>("");
   const [currentPage, setCurrentPage] = useState<number>(1);
@@ -235,13 +250,23 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
       }
     } else {
       setSortField(field);
-      setSortDirection(field === "rank" ? "asc" : "desc");
+      setSortDirection(field === "rank" || field === "quadrant_order" ? "asc" : "desc");
     }
     setCurrentPage(1);
   };
 
   const processedData = useMemo(() => {
-    let result = (data || []).filter((item) =>
+    let result = (data || []).map((item) => {
+      const r = rotByName.get((item.subsector_name || "").trim());
+      return {
+        ...item,
+        _rot: r,
+        delta_4w: r?.delta_4w ?? null,
+        quadrant_order: quadrantMeta(r?.quadrant)?.order ?? 9,
+        pct_above_ema50: r?.pct_above_ema50 ?? null,
+        setup_n: r ? (r.n_entry ?? 0) * 100 + (r.n_monitor ?? 0) : null,
+      };
+    }).filter((item) =>
       (item?.subsector_name || "")
         .toLowerCase()
         .includes(searchQuery.trim().toLowerCase())
@@ -260,6 +285,10 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
             "return_20d",
             "close_index",
             "num_stocks",
+            "delta_4w",
+            "quadrant_order",
+            "pct_above_ema50",
+            "setup_n",
           ].includes(sortField)
         ) {
           valA = parseNum(valA);
@@ -276,7 +305,7 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
     }
 
     return result;
-  }, [data, searchQuery, sortField, sortDirection]);
+  }, [data, searchQuery, sortField, sortDirection, rotByName]);
 
   const totalPages = Math.ceil(processedData.length / pageSize) || 1;
   const startIndex = (currentPage - 1) * pageSize;
@@ -366,6 +395,26 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
                     >
                       Score {renderSortIndicator("score")}
                     </th>
+                    {hasRotation && (
+                      <>
+                        <th onClick={() => handleSort("delta_4w")} title="Perubahan kedudukan dalam 4 minggu (+ = naik tangga)"
+                          className="py-2.5 px-3 text-right cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700/60 transition-colors">
+                          Δ1M {renderSortIndicator("delta_4w")}
+                        </th>
+                        <th onClick={() => handleSort("quadrant_order")} title="Kuadran rotation berbanding indeks (RRG)"
+                          className="py-2.5 px-3 text-left cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700/60 transition-colors">
+                          {market === "US" ? "Phase" : "Fasa"} {renderSortIndicator("quadrant_order")}
+                        </th>
+                        <th onClick={() => handleSort("pct_above_ema50")} title="% saham dalam subsektor yang berada di atas EMA50"
+                          className="py-2.5 px-3 text-right cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700/60 transition-colors">
+                          Breadth {renderSortIndicator("pct_above_ema50")}
+                        </th>
+                        <th onClick={() => handleSort("setup_n")} title="Bilangan saham ENTRY (E) dan MONITOR (M) dari enjin setup. Klik untuk tapis senarai saham."
+                          className="py-2.5 px-3 text-right cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700/60 transition-colors">
+                          Setup {renderSortIndicator("setup_n")}
+                        </th>
+                      </>
+                    )}
                     <th
                       onClick={() => handleSort("return_5d")}
                       className="py-2.5 px-3 text-right cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700/60 transition-colors"
@@ -378,12 +427,12 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
                     >
                       20D % {renderSortIndicator("return_20d")}
                     </th>
-                    <th
+                    {!hasRotation && <th
                       onClick={() => handleSort("close_index")}
                       className="py-2.5 px-3 text-right cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700/60 transition-colors"
                     >
                       Close {renderSortIndicator("close_index")}
-                    </th>
+                    </th>}
                     <th
                       onClick={() => handleSort("num_stocks")}
                       className="py-2.5 px-3 text-right cursor-pointer hover:bg-gray-200 dark:hover:bg-gray-700/60 transition-colors"
@@ -459,6 +508,43 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
                         <td className="py-2.5 px-3 text-right font-mono font-bold text-gray-800 dark:text-gray-200">
                           {formatNum(item.score)}
                         </td>
+                        {hasRotation && (() => {
+                          const r = (item as any)._rot as SubsectorRotationRow | undefined;
+                          const qm = quadrantMeta(r?.quadrant);
+                          const d = r?.delta_4w;
+                          const b = r?.pct_above_ema50;
+                          return (
+                            <>
+                              <td className={`py-2.5 px-3 text-right font-mono font-bold ${d == null || d === 0 ? "text-gray-400" : d > 0 ? "text-emerald-500" : "text-rose-500"}`}
+                                title={r ? `Kedudukan dikira semula: #${r.rank_4w ?? "-"} → #${r.rank_calc ?? "-"} (4 minggu); 1 minggu: ${r.delta_1w ?? 0}` : ""}>
+                                {d == null ? "–" : d === 0 ? "0" : `${d > 0 ? "▲" : "▼"}${Math.abs(d)}`}
+                              </td>
+                              <td className="py-2 px-3" title={qm ? `${qm.hint}${r?.quadrant_1w && r.quadrant_1w !== r.quadrant ? ` (minggu lalu: ${r.quadrant_1w})` : ""}` : ""}>
+                                {qm ? (
+                                  <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded border text-[10px] font-bold ${qm.badge}`}>
+                                    {qm.label}{r?.quadrant_1w && r.quadrant_1w !== r.quadrant ? " •" : ""}
+                                  </span>
+                                ) : "–"}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono"
+                                title={r ? `Atas SMA200: ${Math.round((r.pct_above_sma200 ?? 0) * 100)}% · dekat paras tertinggi 52m: ${Math.round((r.pct_near_high ?? 0) * 100)}% · ${r.n_stocks ?? 0} saham` : ""}>
+                                {b == null ? "–" : (
+                                  <span className={b >= 0.6 ? "text-emerald-500" : b >= 0.4 ? "text-amber-500" : "text-rose-500"}>{Math.round(b * 100)}%</span>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-3 text-right font-mono">
+                                {r && ((r.n_entry ?? 0) > 0 || (r.n_monitor ?? 0) > 0) ? (
+                                  <button type="button"
+                                    onClick={(e) => { e.stopPropagation(); onFocusSubsector?.(item.subsector_name); }}
+                                    className="hover:underline" title="Tapis senarai saham ke subsektor ini">
+                                    <span className="text-emerald-500 font-bold">{r.n_entry ?? 0}E</span>{" "}
+                                    <span className="text-amber-500 font-bold">{r.n_monitor ?? 0}M</span>
+                                  </button>
+                                ) : <span className="text-gray-400">–</span>}
+                              </td>
+                            </>
+                          );
+                        })()}
                         <td
                           className={`py-2.5 px-3 text-right font-mono font-medium ${
                             is5dPos ? "text-emerald-500" : "text-rose-500"
@@ -483,9 +569,9 @@ export function RankingTable({ data, theme = "dark", market = "MY" }: Props) {
                               )}%`
                             : "-"}
                         </td>
-                        <td className="py-2.5 px-3 text-right font-mono text-gray-600 dark:text-gray-300">
+                        {!hasRotation && <td className="py-2.5 px-3 text-right font-mono text-gray-600 dark:text-gray-300">
                           {formatNum(item.close_index)}
-                        </td>
+                        </td>}
                         <td className="py-2.5 px-3 text-right font-mono text-gray-500 dark:text-gray-400">
                           {item.num_stocks ?? "-"}
                         </td>

@@ -87,6 +87,36 @@ export interface SubsectorRank {
   num_stocks: number;
 }
 
+export type RotationQuadrant = "Leading" | "Weakening" | "Lagging" | "Improving" | "";
+
+export interface SubsectorRotationRow {
+  date: string;
+  subsector_id: string;
+  subsector_name: string;
+  score_calc: number | null;
+  rank_calc: number | null;
+  rank_1w: number | null;
+  rank_4w: number | null;
+  delta_1w: number | null; // + = naik tangga
+  delta_4w: number | null;
+  rs_ratio: number | null;
+  rs_mom: number | null;
+  quadrant: RotationQuadrant;
+  quadrant_1w: RotationQuadrant;
+  ret_1m: number | null;
+  ret_3m: number | null;
+  ret_6m: number | null;
+  accel: number | null;
+  n_stocks: number | null;
+  pct_above_ema50: number | null;
+  pct_above_sma200: number | null;
+  pct_near_high: number | null;
+  n_entry: number | null;
+  n_monitor: number | null;
+  tail: [number, number][];
+  rank_hist: [string, number][];
+}
+
 export interface SubsectorOHLC {
   subsector_id: number;
   date: string;

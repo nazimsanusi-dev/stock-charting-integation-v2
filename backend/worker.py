@@ -229,6 +229,25 @@ def _autotrade_payload(trades: list, equity: list, latest: dict, market: str = "
   return {"summary": summary, "backtest": backtest, "trades": trades, "equity": equity}
 
 
+def _rotation_rows(rows: list) -> list:
+  """Tukar nilai BigQuery (rentetan) kepada nombor dan nyahkod ekor RRG / sejarah ranking."""
+  out = []
+  for r in rows:
+    o = dict(r)
+    for k in ("score_calc", "rank_calc", "rank_1w", "rank_4w", "delta_1w", "delta_4w", "n_stocks", "n_entry", "n_monitor"):
+      o[k] = _num(r.get(k), int)
+    for k in ("rs_ratio", "rs_mom", "ret_1m", "ret_3m", "ret_6m", "accel", "pct_above_ema50", "pct_above_sma200", "pct_near_high"):
+      o[k] = _num(r.get(k))
+    for k, dst in (("tail_json", "tail"), ("rank_hist_json", "rank_hist")):
+      try:
+        o[dst] = json.loads(r.get(k) or "[]")
+      except (TypeError, ValueError):
+        o[dst] = []
+      o.pop(k, None)
+    out.append(o)
+  return out
+
+
 async def _get_bq_service(env):
   """Inisialisasi BigQueryService dengan penjanaan token GCP automatik."""
   project_id = (
@@ -375,6 +394,14 @@ async def _route(request, env):
       )
     except Exception:
       return _server_error()
+
+  if path == "/api/subsector-rotation":
+    try:
+      bq = await _get_bq_service(env)
+      rows = await bq.get_subsector_rotation(market)
+      return _json({"market": market, "rows": _rotation_rows(rows)}, cache_seconds=600)
+    except Exception:
+      return _server_error({"rows": []})
 
   if path == "/api/autotrade":
     try:

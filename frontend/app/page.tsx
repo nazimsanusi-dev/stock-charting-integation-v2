@@ -10,6 +10,7 @@ import { CommodityPage } from "@/components/CommodityPage";
 import { AutotradePage } from "@/components/AutotradePage";
 import { OHLCSummary } from "@/components/OHLCSummary";
 import { RankingTable } from "@/components/RankingTable";
+import { SubsectorRotation } from "@/components/SubsectorRotation";
 import { SubsectorHeatmap } from "@/components/SubsectorHeatmap";
 import { SubsectorChartGrid } from "@/components/SubsectorChartGrid";
 import { SubsectorStocksTable } from "@/components/SubsectorStocksTable";
@@ -21,6 +22,7 @@ import { useChartData } from "@/hooks/useChartData";
 import type {
   SidebarParams,
   SubsectorRank,
+  SubsectorRotationRow,
   SubsectorHeatmapItem,
   SubsectorBulkOHLC,
 } from "@/lib/types";
@@ -30,11 +32,12 @@ export interface ExtendedSidebarParams extends SidebarParams {
 }
 
 // Seksyen papan pemuka. Keadaan buka/tutup diingat dalam localStorage.
-type SectionKey = "heatmap" | "ranking" | "stocks" | "charts" | "index";
+type SectionKey = "heatmap" | "ranking" | "rotation" | "stocks" | "charts" | "index";
 const SECTION_STORAGE_KEY = "nas.sections.v1";
 const DEFAULT_SECTIONS: Record<SectionKey, boolean> = {
   heatmap: true, // ringan & paling berguna sebagai paparan pertama
   ranking: false,
+  rotation: false,
   stocks: false,
   charts: false,
   index: false,
@@ -173,6 +176,10 @@ export default function Home() {
 
   // States untuk Subsector Analysis (Bursa & US)
   const [ranksData, setRanksData] = useState<SubsectorRank[]>([]);
+  // Rotation + breadth subsektor (job enjin harian) dan "fokus" senarai saham ke satu subsektor
+  const [rotationData, setRotationData] = useState<SubsectorRotationRow[]>([]);
+  const [rotationLoading, setRotationLoading] = useState<boolean>(false);
+  const [stocksFocus, setStocksFocus] = useState<{ name: string; nonce: number } | null>(null);
   const [heatmapData, setHeatmapData] = useState<SubsectorHeatmapItem[]>([]);
   const [ohlcBulkData, setOhlcBulkData] = useState<SubsectorBulkOHLC>({});
   const [loadingSubsector, setLoadingSubsector] = useState<boolean>(true);
@@ -208,6 +215,12 @@ export default function Home() {
     );
   };
 
+  // Klik subsektor (Ranking / Rotation): buka senarai saham, tapis ke subsektor itu dan skrol ke situ
+  const focusSubsector = (name: string) => {
+    setStocksFocus({ name, nonce: Date.now() });
+    jumpToSection("stocks");
+  };
+
   // State & Ref untuk Scroll Position Memory
   const [scrollMode, setScrollMode] = useState<"hidden" | "up" | "down">("hidden");
   const [lastScrollPos, setLastScrollPos] = useState<number | null>(null);
@@ -227,6 +240,15 @@ export default function Home() {
     const requestId = ++subsectorRequestRef.current;
     setLoadingSubsector(true);
     setSubsectorError(null);
+
+    // Rotation dimuatkan berasingan: kalau gagal, papan pemuka lain tidak terjejas
+    setRotationLoading(true);
+    setRotationData([]);
+    api
+      .subsectorRotation(currentMarket)
+      .then((rows) => { if (requestId === subsectorRequestRef.current) setRotationData(rows); })
+      .catch((err) => console.error("Gagal memuatkan rotation subsektor:", err))
+      .finally(() => { if (requestId === subsectorRequestRef.current) setRotationLoading(false); });
 
     try {
       const [ranks, heatmap, ohlcBulk] = await Promise.all([
@@ -307,7 +329,15 @@ export default function Home() {
       short: isUS ? "Ranking" : "Kedudukan",
       subtitle: isUS ? "Score, trend status and index chart" : "Skor, status trend dan carta indeks",
       dot: "bg-blue-500",
-      render: () => <RankingTable data={ranksData} theme={params.theme} market={currentMarket} />,
+      render: () => <RankingTable data={ranksData} theme={params.theme} market={currentMarket} rotation={rotationData} onFocusSubsector={focusSubsector} />,
+    },
+    {
+      key: "rotation",
+      title: isUS ? "Industry Rotation" : "Rotation Subsektor",
+      short: isUS ? "Rotation" : "Rotation",
+      subtitle: isUS ? "Which industries are leading, improving, weakening or lagging vs SPY" : "Subsektor mana yang Leading, Improving, Weakening atau Lagging berbanding KLCI",
+      dot: "bg-fuchsia-500",
+      render: () => <SubsectorRotation rows={rotationData} market={currentMarket} loading={rotationLoading} onFocusSubsector={focusSubsector} />,
     },
     {
       key: "stocks",
@@ -315,7 +345,7 @@ export default function Home() {
       short: isUS ? "Stocks" : "Saham",
       subtitle: isUS ? "Filter, chart and add to monitoring" : "Tapis, lihat carta dan tambah ke pemantauan",
       dot: "bg-amber-500",
-      render: () => <SubsectorStocksTable subsectors={ranksData} theme={params.theme} market={currentMarket} />,
+      render: () => <SubsectorStocksTable subsectors={ranksData} theme={params.theme} market={currentMarket} focusSubsector={stocksFocus} />,
     },
     {
       key: "charts",
