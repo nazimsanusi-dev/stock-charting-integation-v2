@@ -153,6 +153,8 @@ type DrawingItem = LongPositionDrawing | RangeDrawing;
 
 type DragHandleTarget =
   | { type: "long"; id: string; handle: "tp" | "sl" }
+  // Seret seluruh kotak Long: offset dari titik pegangan supaya kotak tidak "melompat"
+  | { type: "long"; id: string; handle: "move"; grabBars: number; grabRatio: number }
   | { type: "range"; id: string; handle: "p1" | "p2" };
 
 interface HoverBarData {
@@ -314,6 +316,21 @@ export const StockChart = memo(function StockChart({
         ctx.fill();
         ctx.strokeStyle = "#ffffff";
         ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        // Pemegang tengah (pada garis entry): seret untuk ubah kedudukan seluruh posisi
+        ctx.fillStyle = "#F59E0B";
+        ctx.beginPath();
+        ctx.arc(midX, yEntry, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#ffffff";
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.strokeStyle = "#111827";
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(midX - 3, yEntry); ctx.lineTo(midX + 3, yEntry);
+        ctx.moveTo(midX, yEntry - 3); ctx.lineTo(midX, yEntry + 3);
         ctx.stroke();
 
         const tpPct = (((d.tpPrice - d.entryPrice) / d.entryPrice) * 100).toFixed(2);
@@ -779,14 +796,29 @@ export const StockChart = memo(function StockChart({
         const x2 = timeScale.timeToCoordinate(d.endTime as any) ?? (x1 !== null ? x1 + 110 : null);
         const yTp = series.priceToCoordinate(d.tpPrice);
         const ySl = series.priceToCoordinate(d.slPrice);
+        const yEntry = series.priceToCoordinate(d.entryPrice);
 
-        if (x1 !== null && x2 !== null && yTp !== null && ySl !== null) {
+        if (x1 !== null && x2 !== null && yTp !== null && ySl !== null && yEntry !== null) {
           const midX = x1 + Math.max(80, x2 - x1) / 2;
-          if (Math.hypot(mouseX - midX, mouseY - yTp) <= hitRadius) {
+          // Pilih pemegang yang paling dekat (bila kotak kecil, bulatan TP/SL/tengah hampir bertindih)
+          const dTp = Math.hypot(mouseX - midX, mouseY - yTp);
+          const dSl = Math.hypot(mouseX - midX, mouseY - ySl);
+          const dMove = Math.hypot(mouseX - midX, mouseY - yEntry);
+          const nearest = Math.min(dTp, dSl, dMove);
+          if (nearest > hitRadius) continue;
+          if (nearest === dTp) {
             return { type: "long", id: d.id, handle: "tp" };
           }
-          if (Math.hypot(mouseX - midX, mouseY - ySl) <= hitRadius) {
+          if (nearest === dSl) {
             return { type: "long", id: d.id, handle: "sl" };
+          }
+          {
+            const bars = data.ohlcv;
+            const logical = timeScale.coordinateToLogical(mouseX);
+            const mouseIdx = Math.min(Math.max(0, Math.floor(logical ?? 0)), bars.length - 1);
+            const entryIdx = bars.findIndex((b) => toLwcTime(b.time) === d.entryTime);
+            const price = series.coordinateToPrice(mouseY) ?? d.entryPrice;
+            return { type: "long", id: d.id, handle: "move", grabBars: mouseIdx - Math.max(0, entryIdx), grabRatio: price / d.entryPrice };
           }
         }
       }
@@ -808,7 +840,7 @@ export const StockChart = memo(function StockChart({
       }
     }
     return null;
-  }, []);
+  }, [data.ohlcv, intraday]);
 
   const handlePointerDown = (clientX: number, clientY: number) => {
     if (mini) return;
@@ -891,6 +923,28 @@ export const StockChart = memo(function StockChart({
               }
               if (draggingHandle.handle === "sl") {
                 return { ...d, slPrice: Math.min(d.entryPrice - 0.001, coord.price) };
+              }
+              if (draggingHandle.handle === "move") {
+                // Kekalkan % TP dan SL (R:R sama) dan lebar kotak (bilangan bar)
+                const bars = data.ohlcv;
+                const last = bars.length - 1;
+                const entryIdx = Math.max(0, bars.findIndex((b) => toLwcTime(b.time) === d.entryTime));
+                const endIdxRaw = bars.findIndex((b) => toLwcTime(b.time) === d.endTime);
+                const width = Math.max(1, (endIdxRaw >= 0 ? endIdxRaw : entryIdx + 20) - entryIdx);
+                const newEntryIdx = Math.min(Math.max(0, coord.barIdx - draggingHandle.grabBars), last);
+                const newEndIdx = Math.min(newEntryIdx + width, last);
+                const newEntry = Number((coord.price / draggingHandle.grabRatio).toFixed(3));
+                if (!(newEntry > 0)) return d;
+                const tpRatio = d.tpPrice / d.entryPrice;
+                const slRatio = d.slPrice / d.entryPrice;
+                return {
+                  ...d,
+                  entryTime: toLwcTime(bars[newEntryIdx].time),
+                  endTime: toLwcTime(bars[newEndIdx].time),
+                  entryPrice: newEntry,
+                  tpPrice: Number((newEntry * tpRatio).toFixed(3)),
+                  slPrice: Number((newEntry * slRatio).toFixed(3)),
+                };
               }
             }
             if (d.type === "range" && draggingHandle.type === "range") {
@@ -1145,6 +1199,8 @@ export const StockChart = memo(function StockChart({
             className={`absolute inset-0 w-full h-full z-10 touch-none ${
               activeTool !== "none"
                 ? "cursor-crosshair pointer-events-auto"
+                : (draggingHandle ?? hoveredHandle)?.handle === "move"
+                ? "cursor-move pointer-events-auto"
                 : draggingHandle !== null || hoveredHandle !== null
                 ? "cursor-grab active:cursor-grabbing pointer-events-auto"
                 : "pointer-events-none"

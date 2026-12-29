@@ -48,6 +48,13 @@ function SetupBadge({ decision, compact = false }: { decision?: string | null; c
   );
 }
 
+function ScoreCell({ score }: { score?: number | string | null }) {
+  const n = score === null || score === undefined || score === "" ? NaN : Number(score);
+  if (isNaN(n)) return <span className="text-gray-400">–</span>;
+  const cls = n >= 80 ? "text-emerald-500" : n >= 60 ? "text-amber-500" : "text-gray-500 dark:text-gray-400";
+  return <span className={cls}>{Math.round(n)}</span>;
+}
+
 interface Props {
   subsectors: SubsectorRank[];
   theme?: "dark" | "light";
@@ -793,9 +800,14 @@ export function SubsectorStocksTable({
                 id="setup-filter"
                 value={setupFilter}
                 onChange={(e) => {
-                  setSetupFilter(e.target.value as SetupFilter);
+                  const f = e.target.value as SetupFilter;
+                  setSetupFilter(f);
                   setCurrentPage(1);
                   setGridPage(1);
+                  // Pastikan carta di kanan sentiasa saham yang ada dalam senarai yang ditapis
+                  if (selectedStock && !matchesSetupFilter(selectedStock, f)) {
+                    setSelectedStock(stocks.find((x) => matchesSetupFilter(x, f)) ?? null);
+                  }
                 }}
                 className="text-xs px-2 py-1.5 rounded-lg border border-amber-400/70 bg-white dark:bg-gray-800 text-gray-800 dark:text-gray-100 font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500/40"
               >
@@ -1016,6 +1028,11 @@ export function SubsectorStocksTable({
                         <th onClick={() => handleSort("Name")} className="py-2.5 px-3 cursor-pointer hover:text-amber-500">
                           {market === "US" ? "Name" : "Nama"} <SortIcon field="Name" currentField={sortField} direction={sortDirection} />
                         </th>
+                        {isEmaBullish && (
+                          <th onClick={() => handleSort("Setup_Score")} className="py-2.5 px-2 text-right cursor-pointer hover:text-amber-500 w-[56px]">
+                            {market === "US" ? "Score" : "Skor"} <SortIcon field="Setup_Score" currentField={sortField} direction={sortDirection} />
+                          </th>
+                        )}
                         <th onClick={() => handleSort("Price")} className="py-2.5 px-2 text-right cursor-pointer hover:text-amber-500 w-[72px]">
                           {market === "US" ? "Price" : "Harga"}
                         </th>
@@ -1047,6 +1064,11 @@ export function SubsectorStocksTable({
                               {isEmaBullish && <SetupBadge decision={item.Setup_Decision} compact />}
                               {item.Name}
                             </td>
+                            {isEmaBullish && (
+                              <td className="py-2 px-2 text-right font-mono font-bold">
+                                <ScoreCell score={item.Setup_Score} />
+                              </td>
+                            )}
                             <td className="py-2 px-2 text-right font-mono font-semibold text-gray-900 dark:text-gray-100">
                               {item.Price !== null && item.Price !== undefined && !isNaN(Number(item.Price))
                                 ? Number(item.Price).toFixed(2)
@@ -1090,6 +1112,20 @@ export function SubsectorStocksTable({
                             <SortIcon field="Code" currentField={sortField} direction={sortDirection} />
                           </div>
                         </th>
+
+                        {/* Skor enjin setup (hanya bila EMA Screener aktif) */}
+                        {isEmaBullish && (
+                          <th
+                            onClick={() => handleSort("Setup_Score")}
+                            className="py-2.5 px-2 text-right cursor-pointer hover:text-amber-500 bg-gray-100 dark:bg-gray-800 min-w-[64px]"
+                            title={market === "US" ? "Skor enjin v4.1-US (0–100)" : "Skor enjin v4.1 (0–100)"}
+                          >
+                            <div className="flex items-center justify-end gap-1">
+                              <span>{market === "US" ? "Score" : "Skor"}</span>
+                              <SortIcon field="Setup_Score" currentField={sortField} direction={sortDirection} />
+                            </div>
+                          </th>
+                        )}
 
                         {/* Syariah */}
                         <th 
@@ -1206,6 +1242,13 @@ export function SubsectorStocksTable({
                             <td className="py-2 px-3 font-mono font-bold text-gray-900 dark:text-gray-100 min-w-[75px] max-w-[75px]">
                               {item.Code}
                             </td>
+
+                            {/* Kolum Skor enjin */}
+                            {isEmaBullish && (
+                              <td className="py-2 px-2 text-right font-mono font-bold">
+                                <ScoreCell score={item.Setup_Score} />
+                              </td>
+                            )}
 
                             {/* Kolum Shariah */}
                             <td className="py-2 px-2 text-center">
