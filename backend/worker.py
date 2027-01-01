@@ -344,8 +344,11 @@ async def _route(request, env):
   if path == "/api/subsector_ohlc/bulk":
     try:
       bq = await _get_bq_service(env)
-      bulk_ohlc = await bq.get_subsector_bulk_ohlc(market=market)
-      return _json(bulk_ohlc or {}, cache_seconds=300)
+      from js import Response  # type: ignore[import]
+      body = await bq.get_subsector_bulk_ohlc_json(market=market)
+      headers = _create_headers({"content-type": "application/json",
+                                 "cache-control": "public, max-age=300"})
+      return Response.new(body, status=200, headers=headers)
     except Exception:
       return _server_error()
 

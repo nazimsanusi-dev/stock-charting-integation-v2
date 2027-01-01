@@ -198,6 +198,32 @@ class BigQueryService:
                 JOIN `etl-stock-screener-bursa.bursa_dataset.subsectors` s ON s.id = sr.subsector_id
             """)
 
+    async def get_subsector_bulk_ohlc_json(self, market: str = "MY") -> str:
+        """Same data as get_subsector_bulk_ohlc, but BigQuery builds the JSON (one string per
+        subsector, values rounded to 4 decimals). Parsing ~18k rows in Python made the Worker
+        exceed its CPU/memory limit (errors 1101/1102) when several requests came at once."""
+        table = (
+            "etl-stock-screener-bursa.us_stocks_data.us_subsector_ohlc"
+            if market.upper() == "US"
+            else "etl-stock-screener-bursa.bursa_dataset.subsector_ohlc"
+        )
+        rows = await self._execute_query(f"""
+            SELECT CAST(subsector_id AS STRING) AS sid,
+                   TO_JSON_STRING(ARRAY_AGG(STRUCT(
+                       CAST(subsector_id AS STRING) AS subsector_id,
+                       CAST(date AS STRING) AS date,
+                       ROUND(CAST(open AS FLOAT64), 4) AS open,
+                       ROUND(CAST(high AS FLOAT64), 4) AS high,
+                       ROUND(CAST(low AS FLOAT64), 4) AS low,
+                       ROUND(CAST(close AS FLOAT64), 4) AS close
+                   ) ORDER BY date ASC)) AS j
+            FROM `{table}`
+            GROUP BY sid
+        """)
+        if not rows:
+            return "{}"
+        return "{" + ",".join(f"{json.dumps(str(r['sid']))}:{r['j']}" for r in rows) + "}"
+
     async def get_subsector_bulk_ohlc(self, market: str = "MY"):
         table = (
             "etl-stock-screener-bursa.us_stocks_data.us_subsector_ohlc"
