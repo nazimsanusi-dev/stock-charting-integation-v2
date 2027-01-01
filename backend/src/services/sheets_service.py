@@ -66,7 +66,7 @@ async def _get_access_token(sa) -> str:
     resp = await fetch("https://oauth2.googleapis.com/token", method="POST", headers=headers, body=body)
     if not resp.ok:
         raise Exception(f"Google OAuth error: {await resp.text()}")
-    return (await resp.json()).to_py()["access_token"]
+    return json.loads(await resp.text())["access_token"]
 
 
 def _extract_sheet_id(url: str) -> str:
@@ -95,7 +95,7 @@ async def get_worksheet_names(spreadsheet_url: str, sa) -> list[str]:
     if not resp.ok:
         err_msg = await resp.text()
         raise Exception(f"Sheets API error {resp.status}: {err_msg}")
-    data = (await resp.json()).to_py()
+    data = json.loads(await resp.text())
     return [s["properties"]["title"] for s in data.get("sheets", [])]
 
 
@@ -118,7 +118,7 @@ async def get_table_data(spreadsheet_url: str, worksheet: str, sa) -> dict:
         err_msg = await resp.text()
         raise Exception(f"Sheets API error {resp.status}: {err_msg}")
 
-    all_rows = (await resp.json()).to_py().get("values", [])
+    all_rows = json.loads(await resp.text()).get("values", [])
     if not all_rows:
         return {"headers": [], "rows": []}
 
@@ -147,7 +147,7 @@ async def get_stock_list(spreadsheet_url: str, worksheet: str, sa) -> list[dict]
         err_msg = await resp.text()
         raise Exception(f"Sheets API error {resp.status}: {err_msg}")
 
-    rows = (await resp.json()).to_py().get("values", [])
+    rows = json.loads(await resp.text()).get("values", [])
 
     return [
         {

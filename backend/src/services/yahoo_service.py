@@ -1,4 +1,8 @@
-"""Yahoo Finance v8 API — uses Cloudflare Workers native fetch."""
+"""Yahoo Finance v8 API — uses Cloudflare Workers native fetch.
+
+Responses are parsed with json.loads(text), not resp.json().to_py(): newer Pyodide turns JS null
+into JsNull (not None), which broke the None checks on missing bars."""
+import json
 from datetime import datetime, timezone
 
 PERIOD_MAP = {
@@ -48,7 +52,7 @@ async def fetch_ohlcv(ticker: str, period: str = "1y", interval: str = "1d") -> 
     if not resp.ok:
         raise Exception(f"Yahoo Finance HTTP {resp.status}")
 
-    data = (await resp.json()).to_py()
+    data = json.loads(await resp.text())
     result = data.get("chart", {}).get("result")
     if not result:
         return []
