@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Sidebar } from "@/components/Sidebar";
+import { Sidebar, NAV_TABS } from "@/components/Sidebar";
 import { StockChart } from "@/components/StockChart";
 import { GridView } from "@/components/GridView";
 import { TableView } from "@/components/TableView";
@@ -173,6 +173,34 @@ function SingleView({ params }: { params: ExtendedSidebarParams }) {
 
 export default function Home() {
   const [params, setParams] = useState<ExtendedSidebarParams>(DEFAULT_PARAMS);
+
+  const patchParams = useCallback((patch: Partial<ExtendedSidebarParams>) => setParams((p) => ({ ...p, ...patch })), []);
+  // Each page has its own URL (?view=...), so sidebar links can open in a new tab and Back/Forward work.
+  type View = NonNullable<ExtendedSidebarParams["activeTab"]>;
+  const initialViewRef = useRef<View | null>(null);
+  useEffect(() => {
+    const readView = (): View => {
+      const v = new URLSearchParams(window.location.search).get("view");
+      return (NAV_TABS.find((t) => t.key === v)?.key ?? "subsector") as View;
+    };
+    const v = readView();
+    initialViewRef.current = v;
+    if (v !== "subsector") setParams((p) => ({ ...p, activeTab: v }));
+    const onPop = () => setParams((p) => ({ ...p, activeTab: readView() }));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    const tab = (params.activeTab ?? "subsector") as View;
+    if (initialViewRef.current) {
+      if (tab !== initialViewRef.current) return;   // still applying the view from the URL
+      initialViewRef.current = null;
+    }
+    const url = new URL(window.location.href);
+    if ((url.searchParams.get("view") ?? "subsector") === tab) return;
+    url.searchParams.set("view", tab);
+    window.history.pushState(null, "", url);
+  }, [params.activeTab]);
 
   // States untuk Subsector Analysis (Bursa & US)
   const [ranksData, setRanksData] = useState<SubsectorRank[]>([]);
@@ -367,7 +395,7 @@ export default function Home() {
 
   return (
     <div className="flex h-screen overflow-hidden bg-white dark:bg-gray-950 relative">
-      <Sidebar params={params} onChange={setParams} />
+      <Sidebar params={params} onChange={setParams} onPatch={patchParams} />
 
       <main
         ref={mainRef}

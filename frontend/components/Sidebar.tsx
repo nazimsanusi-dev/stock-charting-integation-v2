@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, type MouseEvent } from "react";
 import { api } from "@/lib/api";
 import type { SheetEntry, Stock, SidebarParams } from "@/lib/types";
 
@@ -24,7 +24,7 @@ interface ExtendedSidebarParams extends SidebarParams {
 }
 
 type TabKey = NonNullable<ExtendedSidebarParams["activeTab"]>;
-const NAV_TABS: { key: TabKey; icon: string; label: string }[] = [
+export const NAV_TABS: { key: TabKey; icon: string; label: string }[] = [
   { key: "subsector", icon: "🇲🇾", label: "Bursa Subsector Analysis" },
   { key: "us_subsector", icon: "🇺🇸", label: "US Subsector Analysis" },
   { key: "commodity", icon: "🌴", label: "Komoditi (CPO)" },
@@ -37,9 +37,12 @@ const NAV_TABS: { key: TabKey; icon: string; label: string }[] = [
 interface Props {
   params: ExtendedSidebarParams;
   onChange: (p: ExtendedSidebarParams) => void;
+  /** Merge a partial update into the latest params. Async loaders use this so a late response
+   *  never overwrites newer state (e.g. switching page back to the default tab). */
+  onPatch: (patch: Partial<ExtendedSidebarParams>) => void;
 }
 
-export function Sidebar({ params, onChange }: Props) {
+export function Sidebar({ params, onChange, onPatch }: Props) {
   const [collapsed, setCollapsed] = useState(true);
   const [sheets, setSheets] = useState<SheetEntry[]>([]);
   const [worksheets, setWorksheets] = useState<string[]>([]);
@@ -67,7 +70,7 @@ export function Sidebar({ params, onChange }: Props) {
       const r = await api.sheets();
       setSheets(r.sheets);
       if (r.sheets.length > 0 && !params.selectedSheet) {
-        onChange({ ...params, selectedSheet: r.sheets[0] });
+        onPatch({ selectedSheet: r.sheets[0] });
       }
     } catch (err: any) {
       setSheetsError(err?.message || "Gagal memuatkan senarai sheet.");
@@ -87,8 +90,7 @@ export function Sidebar({ params, onChange }: Props) {
       const r = await api.worksheets(url);
       setWorksheets(r.worksheets);
       if (r.worksheets.length > 0) {
-        onChange({
-          ...params,
+        onPatch({
           worksheet: r.worksheets[0],
           selectedStocks: [],
           allStocks: [],
@@ -131,11 +133,11 @@ export function Sidebar({ params, onChange }: Props) {
 
         const rawStocks = r.stocks || [];
         setStocks(rawStocks);
-        onChange({ ...params, allStocks: rawStocks });
+        onPatch({ allStocks: rawStocks });
       } catch (err: any) {
         setStocksError(err?.message || "Gagal memuatkan senarai stok.");
         setStocks([]);
-        onChange({ ...params, allStocks: [] });
+        onPatch({ allStocks: [] });
       } finally {
         setLoadingStocks(false);
       }
@@ -181,11 +183,18 @@ export function Sidebar({ params, onChange }: Props) {
     });
   };
 
-  const set = (patch: Partial<ExtendedSidebarParams>) => onChange({ ...params, ...patch });
+  const set = (patch: Partial<ExtendedSidebarParams>) => onPatch(patch);
   // Telefon: tutup sidebar terapung selepas memilih tab supaya kandungan nampak
   const selectTab = (tab: TabKey) => {
     set({ activeTab: tab });
     if (typeof window !== "undefined" && window.innerWidth < 768) setCollapsed(true);
+  };
+  const tabHref = (tab: TabKey) => `?view=${tab}`;
+  // Plain left click stays in-app (no reload); modified / middle clicks fall through to the browser
+  const onTabClick = (e: MouseEvent<HTMLAnchorElement>, tab: TabKey) => {
+    if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+    e.preventDefault();
+    selectTab(tab);
   };
   const setCfg = (patch: Partial<SidebarParams["chartConfig"]>) =>
     set({ chartConfig: { ...params.chartConfig, ...patch } });
@@ -212,10 +221,10 @@ export function Sidebar({ params, onChange }: Props) {
         </button>
         <nav className="flex flex-col items-center gap-1.5 mt-2" aria-label="Main">
           {NAV_TABS.map((tab) => (
-            <button
+            <a
               key={tab.key}
-              type="button"
-              onClick={() => selectTab(tab.key)}
+              href={tabHref(tab.key)}
+              onClick={(e) => onTabClick(e, tab.key)}
               title={tab.label}
               aria-label={tab.label}
               aria-current={activeTab === tab.key ? "page" : undefined}
@@ -226,7 +235,7 @@ export function Sidebar({ params, onChange }: Props) {
               }`}
             >
               {tab.icon}
-            </button>
+            </a>
           ))}
         </nav>
       </aside>
@@ -295,86 +304,24 @@ export function Sidebar({ params, onChange }: Props) {
         </button>
       </div>
 
-      {/* Main Tab Navigation */}
-      <div className="flex flex-col gap-1 p-1 bg-gray-100 dark:bg-gray-800 rounded-lg">
-        <button
-          onClick={() => selectTab("subsector")}
-          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
-            activeTab === "subsector"
-              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-          }`}
-        >
-          <span>🇲🇾</span>Bursa Subsector Analysis
-        </button>
-
-        <button
-          onClick={() => selectTab("us_subsector")}
-          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
-            activeTab === "us_subsector"
-              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-          }`}
-        >
-          <span>🇺🇸</span> US Subsector Analysis
-        </button>
-
-        <button
-          onClick={() => selectTab("commodity")}
-          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
-            activeTab === "commodity"
-              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-          }`}
-        >
-          <span>🌴</span> Komoditi (CPO)
-        </button>
-
-        <button
-          onClick={() => selectTab("sheets")}
-          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
-            activeTab === "sheets"
-              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-          }`}
-        >
-          <span>📋</span> Stock Tracker (MY & US)
-        </button>
-
-        {/* Butang Baru: Stock Monitoring */}
-        <button
-          onClick={() => selectTab("monitoring")}
-          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
-            activeTab === "monitoring"
-              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-          }`}
-        >
-          <span>🎯</span> Stock Monitoring
-        </button>
-
-        <button
-          onClick={() => selectTab("autotrade")}
-          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
-            activeTab === "autotrade"
-              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-          }`}
-        >
-          <span>🤖</span> Autotrade Monitoring
-        </button>
-
-        <button
-          onClick={() => selectTab("autotrade_us")}
-          className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
-            activeTab === "autotrade_us"
-              ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
-              : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
-          }`}
-        >
-          <span>🤖</span> Autotrade Monitoring (US)
-        </button>
-      </div>
+      {/* Main Tab Navigation: real links, so right-click / Ctrl+click / middle-click open a new tab */}
+      <nav className="flex flex-col gap-1 p-1 bg-gray-100 dark:bg-gray-800 rounded-lg" aria-label="Main">
+        {NAV_TABS.map((tab) => (
+          <a
+            key={tab.key}
+            href={tabHref(tab.key)}
+            onClick={(e) => onTabClick(e, tab.key)}
+            aria-current={activeTab === tab.key ? "page" : undefined}
+            className={`py-1.5 px-2 text-xs font-semibold rounded-md transition-colors text-left flex items-center gap-2 ${
+              activeTab === tab.key
+                ? "bg-white dark:bg-gray-700 text-[#26A69A] shadow-sm"
+                : "text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-gray-200"
+            }`}
+          >
+            <span>{tab.icon}</span>{tab.label}
+          </a>
+        ))}
+      </nav>
 
       {/* Theme Toggle Button */}
       <div className="flex items-center justify-between pt-2 border-t border-gray-200 dark:border-gray-800">
